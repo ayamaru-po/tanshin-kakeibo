@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>生活費メモ</title>
-  <meta name="theme-color" content="#2f7d6d">
+  <meta name="theme-color" content="#fbf6ee">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="生活費メモ">
@@ -15,14 +15,18 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-month" id="topMonth">今月</div>
-    <div class="topbar-total">合計 <strong id="topTotal">¥0</strong></div>
-  </header>
-
   <main>
     <!-- ===== 記録 ===== -->
     <section class="screen active" id="screen-record">
+      <div class="hero">
+        <div class="hero-top">
+          <span id="heroMonth">今月の生活費</span>
+          <span class="streak" id="streak"></span>
+        </div>
+        <div class="hero-total" id="topTotal">¥0</div>
+        <div class="hero-sub" id="heroSub"></div>
+      </div>
+
       <button class="backup-banner hidden" id="backupBanner" type="button">
         💾 前回のバックアップから1か月以上たちました。<u>設定でバックアップ</u>
       </button>
@@ -63,7 +67,7 @@
         </div>
       </details>
 
-      <button class="big-btn primary" id="saveBtn" type="button">登録する</button>
+      <button class="big-btn primary save-btn" id="saveBtn" type="button">登録する</button>
 
       <h2 class="sub-title">最近の記録</h2>
       <ul class="entry-list" id="recentList"></ul>
@@ -71,6 +75,7 @@
 
     <!-- ===== 一覧 ===== -->
     <section class="screen" id="screen-list">
+      <h1 class="page-title">📊 ふりかえり</h1>
       <input id="itemSearch" class="search-input" type="search" placeholder="🔍 品目・メモでさがす（例：米）" autocomplete="off" enterkeyhint="search">
       <div id="searchView" class="hidden">
         <div class="search-sum" id="searchSum"></div>
@@ -82,8 +87,22 @@
         <div class="month-label" id="listMonthLabel"></div>
         <button type="button" class="nav-btn" id="nextMonth" aria-label="次の月">▶</button>
       </div>
-      <div class="month-total">合計 <strong id="listTotal">¥0</strong> <span id="listCount" class="muted"></span></div>
-      <ul class="cat-sums" id="catSums"></ul>
+      <div class="card summary">
+        <div class="summary-top">
+          <div class="donut-wrap" id="donut"></div>
+          <div class="summary-text">
+            <div class="muted small">合計</div>
+            <div class="summary-total" id="listTotal">¥0</div>
+            <div class="muted small" id="listCount"></div>
+            <div class="compare" id="compare"></div>
+          </div>
+        </div>
+        <ul class="cat-sums" id="catSums"></ul>
+      </div>
+      <div class="card cal-card">
+        <div class="card-title">📅 毎日の支出 <span class="muted small">（日付を押すと明細へ）</span></div>
+        <div class="cal" id="cal"></div>
+      </div>
       <h2 class="sub-title">明細 <span class="muted small">（押すと直せます）</span></h2>
       <div id="listEntries"></div>
       </div>
@@ -91,8 +110,11 @@
 
     <!-- ===== 送る ===== -->
     <section class="screen" id="screen-send">
-      <h2 class="title">CSVで送る</h2>
-      <p class="hint">送りたい月を選んで、下のボタンを押してください。LINEを選ぶとそのまま送れます。</p>
+      <h1 class="page-title">📮 家計簿に送る</h1>
+      <div class="card send-hero">
+        <div class="send-ico">📨</div>
+        <p>月のはじめに、先月分をLINEで送ろう。<br><span class="muted small">選んだ月の記録がCSVファイルになります。</span></p>
+      </div>
       <div class="field">
         <span class="field-label">送る月</span>
         <select id="sendMonth"></select>
@@ -104,6 +126,7 @@
 
     <!-- ===== 設定 ===== -->
     <section class="screen" id="screen-settings">
+      <h1 class="page-title">⚙️ 設定</h1>
       <h2 class="title">バックアップ</h2>
       <div class="card">
         <p>最後にバックアップした日：<strong id="lastBackup">まだしていません</strong></p>
@@ -114,7 +137,7 @@
       </div>
 
       <h2 class="title">カテゴリ</h2>
-      <p class="hint small">名前を押すと変えられます。▲▼で並び替え。</p>
+      <p class="hint small">マークを押すと絵が変わります。名前を押すと名前を変えられます。▲▼で並び替え。</p>
       <ul class="cat-edit" id="catEdit"></ul>
       <button class="big-btn" id="addCatBtn" type="button">＋ カテゴリを追加</button>
 
@@ -124,7 +147,7 @@
 
   <nav class="tabbar">
     <button type="button" class="tab active" data-screen="record"><span class="tab-ico">✏️</span>記録</button>
-    <button type="button" class="tab" data-screen="list"><span class="tab-ico">📅</span>一覧</button>
+    <button type="button" class="tab" data-screen="list"><span class="tab-ico">📊</span>ふりかえり</button>
     <button type="button" class="tab" data-screen="send"><span class="tab-ico">📤</span>送る</button>
     <button type="button" class="tab" data-screen="settings"><span class="tab-ico">⚙️</span>設定</button>
   </nav>
@@ -156,6 +179,24 @@
         <button class="big-btn" id="editCancel" type="button">やめる</button>
         <button class="big-btn danger" id="editDelete" type="button">削除</button>
       </div>
+    </div>
+  </div>
+
+  <!-- 登録したときのお祝い -->
+  <div class="cheer hidden" id="cheer" aria-live="polite">
+    <div class="cheer-card">
+      <div class="cheer-ico" id="cheerIco"></div>
+      <div class="cheer-amt" id="cheerAmt"></div>
+      <div class="cheer-msg" id="cheerMsg"></div>
+    </div>
+  </div>
+
+  <!-- カテゴリの絵をえらぶ -->
+  <div class="sheet-bg hidden" id="iconSheet">
+    <div class="sheet">
+      <h2 class="title" id="iconTitle">マークをえらぶ</h2>
+      <div class="icon-grid" id="iconGrid"></div>
+      <button class="big-btn" id="iconCancel" type="button">やめる</button>
     </div>
   </div>
 

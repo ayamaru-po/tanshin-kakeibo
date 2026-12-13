@@ -75,6 +75,33 @@
   }
   document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => showScreen(t.dataset.screen)));
 
+  // ---------- カテゴリの絵と色 ----------
+  const PALETTE = ['#f4a261', '#e76f51', '#e9c46a', '#8ab17d', '#5aa9e6', '#7fc8f8',
+    '#b392d6', '#f28fad', '#2a9d8f', '#d4a373', '#ef6f6c', '#9aa5b1'];
+  const ICON_RULES = [
+    [/外食|ランチ|飲食|カフェ/, '🍜'], [/食/, '🍚'], [/日用/, '🧻'], [/家賃|住|管理費/, '🏠'],
+    [/光熱|水道|電気|ガス/, '💡'], [/通信|携帯|スマホ|ネット/, '📱'], [/交通|帰省|電車|ガソリン|車/, '🚃'],
+    [/交際|飲み|お祝|プレゼント/, '🍻'], [/趣味|娯楽|レジャー|遊/, '🎮'], [/衣|美容|服|床屋/, '👕'],
+    [/医療|病院|薬/, '💊'], [/その他/, '📦'],
+  ];
+  const ICON_CHOICES = ['🍚', '🍜', '🍱', '🍙', '🥩', '🍺', '🍻', '☕', '🧻', '🧴', '🏠', '💡',
+    '💧', '🔥', '📱', '💻', '🚃', '🚗', '⛽', '✈️', '🎁', '🎮', '📚', '🎬', '⚽', '⛳', '👕', '✂️',
+    '💊', '🏥', '🐶', '👶', '💰', '🧾', '📦', '🏷️'];
+  function iconFor(name) {
+    const r = ICON_RULES.find(([re]) => re.test(name));
+    return r ? r[1] : '🏷️';
+  }
+  // 色を薄くする(背景用)
+  function soft(hex, a = 0.18) {
+    const n = parseInt(hex.slice(1), 16);
+    return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
+  }
+  function catLook(id) {
+    const c = state.catById[id];
+    const color = (c && c.color) || '#9aa5b1';
+    return { icon: (c && c.icon) || '❔', color, soft: soft(color) };
+  }
+
   // ---------- カテゴリボタン・支払いボタン ----------
   function renderCatButtons(container, selectedId, onPick, includeId) {
     container.innerHTML = '';
@@ -83,10 +110,13 @@
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'cat-btn' + (c.id === selectedId ? ' selected' : '');
+      const look = catLook(c.id);
+      b.style.setProperty('--c', look.color);
+      b.style.setProperty('--c-soft', look.soft);
       // 「交通費（帰省を含む）」のようなカッコ書きは2行目に小さく
       const m = c.name.match(/^(.+?)[（(](.+)[）)]$/);
-      if (m) b.innerHTML = `${esc(m[1])}<span class="cat-note">（${esc(m[2])}）</span>`;
-      else b.textContent = c.name;
+      b.innerHTML = `<span class="cat-ico">${esc(look.icon)}</span>`
+        + (m ? `<span>${esc(m[1])}<span class="cat-note">（${esc(m[2])}）</span></span>` : `<span>${esc(c.name)}</span>`);
       b.addEventListener('click', () => onPick(c.id));
       container.appendChild(b);
     }
@@ -106,6 +136,12 @@
 
   async function loadCats() {
     state.cats = await DB.categories();
+    for (const [i, c] of state.cats.entries()) {
+      if (c.icon && c.color) continue;
+      c.icon = c.icon || iconFor(c.name);
+      c.color = c.color || PALETTE[i % PALETTE.length];
+      await DB.put('categories', c);
+    }
     state.catById = Object.fromEntries(state.cats.map((c) => [c.id, c]));
   }
 
@@ -185,6 +221,16 @@
     });
     renderPaySeg($('paySeg'), state.payment, (v) => { state.payment = v; renderRecordForm(); });
     updateMoreSummary();
+    updateSaveLabel();
+  }
+
+  // 金額とカテゴリがそろったら、登録ボタンに中身を出して目立たせる
+  function updateSaveLabel() {
+    const amount = parseAmount($('amount').value);
+    const cat = state.catById[state.selectedCat];
+    const ready = !!(amount && cat);
+    $('saveBtn').classList.toggle('ready', ready);
+    $('saveBtn').textContent = ready ? `${cat.icon} ${cat.name.replace(/[（(].*$/, '')} ${yen(amount)} を登録` : '登録する';
   }
 
   function updateMoreSummary() {
@@ -195,7 +241,7 @@
     $('moreSummary').textContent = parts.join('・');
   }
 
-  $('amount').addEventListener('input', (e) => formatAmountInput(e.target));
+  $('amount').addEventListener('input', (e) => { formatAmountInput(e.target); updateSaveLabel(); });
   $('editAmount').addEventListener('input', (e) => formatAmountInput(e.target));
   $('date').addEventListener('change', updateMoreSummary);
   // 決定キーでキーボードを閉じる
@@ -213,6 +259,7 @@
     });
     await DB.setMeta('lastPayment', state.payment);
     const catName = state.catById[rec.categoryId].name;
+    cheer(rec);
     // 次の入力に備えて戻す(支払い方法はそのまま)
     $('amount').value = '';
     $('memo').value = '';
@@ -229,6 +276,62 @@
     });
     refreshAll();
   });
+
+  // ---------- 登録したときのお祝い ----------
+  const PRAISE = ['ナイス記録！', 'えらい！', 'その調子！', 'コツコツが一番！', 'いいね！', '記録の達人！', 'バッチリ！'];
+  const MILESTONES = [3, 7, 14, 21, 30, 50, 100, 200, 365];
+  let cheerTimer = null;
+
+  async function cheer(rec) {
+    const look = catLook(rec.categoryId);
+    const all = await DB.allExpenses();
+    const st = streakOf(all);
+    const monthCount = all.filter((e) => e.date.slice(0, 7) === ym(new Date())).length;
+    const firstToday = all.filter((e) => ymd(new Date(e.createdAt)) === today()).length === 1;
+    let msg = PRAISE[Math.floor(Math.random() * PRAISE.length)];
+    if (firstToday && MILESTONES.includes(st.days)) msg = `🔥 ${st.days}日連続達成！`;
+    else if (monthCount === 1) msg = '今月はじめての記録！';
+    else if (monthCount % 10 === 0) msg = `今月${monthCount}件目！すごい！`;
+    $('cheerIco').textContent = look.icon;
+    $('cheerIco').style.background = look.soft;
+    $('cheerAmt').textContent = yen(rec.amount);
+    $('cheerMsg').textContent = msg;
+    const box = $('cheer');
+    const card = box.querySelector('.cheer-card');
+    card.querySelectorAll('.spark').forEach((x) => x.remove());
+    const marks = ['✨', '🪙', '⭐', look.icon];
+    for (let i = 0; i < 10; i++) {
+      const sp = document.createElement('span');
+      sp.className = 'spark';
+      sp.textContent = marks[i % marks.length];
+      const ang = (Math.PI * 2 * i) / 10 + Math.random() * 0.4;
+      const dist = 90 + Math.random() * 50;
+      sp.style.setProperty('--dx', `${Math.cos(ang) * dist}px`);
+      sp.style.setProperty('--dy', `${Math.sin(ang) * dist}px`);
+      sp.style.setProperty('--rot', `${Math.round(Math.random() * 120 - 60)}deg`);
+      card.appendChild(sp);
+    }
+    box.classList.remove('hidden', 'out');
+    // 同じアニメーションを毎回最初から動かす
+    card.style.animation = 'none'; void card.offsetWidth; card.style.animation = '';
+    clearTimeout(cheerTimer);
+    cheerTimer = setTimeout(() => {
+      box.classList.add('out');
+      cheerTimer = setTimeout(() => box.classList.add('hidden'), 300);
+    }, 1300);
+    $('topTotal').classList.remove('bump'); void $('topTotal').offsetWidth; $('topTotal').classList.add('bump');
+  }
+
+  // 連続記録: 記録をつけた日(登録した日)が今日(または昨日)から何日続いているか
+  function streakOf(all) {
+    const days = new Set(all.map((e) => ymd(new Date(e.createdAt))));
+    const d = new Date();
+    const todayDone = days.has(ymd(d));
+    if (!todayDone) d.setDate(d.getDate() - 1);
+    let n = 0;
+    while (days.has(ymd(d))) { n++; d.setDate(d.getDate() - 1); }
+    return { days: n, todayDone };
+  }
 
   // ---------- レシート読み取り ----------
   let receiptUrl = null;
@@ -291,6 +394,7 @@
       const parts = [];
       if (r.amount) {
         $('amount').value = r.amount.toLocaleString('ja-JP');
+        updateSaveLabel();
         parts.push(`金額 ${yen(r.amount)}`);
       }
       if (r.date) {
@@ -325,7 +429,9 @@
     const li = document.createElement('li');
     li.className = 'entry';
     const cat = state.catById[e.categoryId];
+    const look = catLook(e.categoryId);
     li.innerHTML = `
+      <span class="bubble" style="background:${look.soft}">${esc(look.icon)}</span>
       <div class="entry-main">
         <div class="entry-cat">${esc(cat ? cat.name : '（不明）')}</div>
         <div class="entry-sub">${showDate ? esc(dayLabel(e.date)) + '・' : ''}${esc(FileOut.PAY_LABEL[e.payment] || '')}${e.items && e.items.length ? '・🧾' + e.items.length + '品' : ''}${e.memo ? '・' + esc(e.memo) : ''}</div>
@@ -342,15 +448,20 @@
     list.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
     const ul = $('recentList');
     ul.innerHTML = '';
-    if (!list.length) { ul.innerHTML = '<li class="empty">まだ記録がありません</li>'; return; }
+    if (!list.length) { ul.innerHTML = '<li class="empty">まだ記録がありません。最初の1件を登録してみよう！</li>'; return; }
     list.slice(0, 5).forEach((e) => ul.appendChild(entryLi(e, true)));
   }
 
   async function renderTopbar() {
     const m = ym(new Date());
     const list = await DB.expensesInMonth(m);
-    $('topMonth').textContent = `${Number(m.slice(5))}月`;
+    $('heroMonth').textContent = `${Number(m.slice(5))}月の生活費`;
     $('topTotal').textContent = yen(list.reduce((s, e) => s + e.amount, 0));
+    const todaySum = list.filter((e) => e.date === today()).reduce((s, e) => s + e.amount, 0);
+    $('heroSub').textContent = `記録 ${list.length}件 ・ 今日 ${yen(todaySum)}`;
+    const st = streakOf(await DB.allExpenses());
+    $('streak').textContent = st.todayDone ? `🔥 ${st.days}日連続`
+      : st.days ? `🔥 ${st.days}日連続・今日もつなげよう` : '✏️ 今日の記録をつけよう';
   }
 
   // ---------- 品目・メモでさがす ----------
@@ -408,7 +519,9 @@
       const li = document.createElement('li');
       li.className = 'entry';
       const cat = state.catById[h.e.categoryId];
+      const look = catLook(h.e.categoryId);
       li.innerHTML = `
+        <span class="bubble" style="background:${look.soft}">${esc(look.icon)}</span>
         <div class="entry-main">
           <div class="entry-cat">${esc(h.name)}</div>
           <div class="entry-sub">${esc(h.e.date.slice(0, 4))}年${esc(dayLabel(h.e.date))}・${esc(cat ? cat.name : '')}</div>
@@ -429,24 +542,31 @@
     const list = await DB.expensesInMonth(m);
     const total = list.reduce((s, e) => s + e.amount, 0);
     $('listTotal').textContent = yen(total);
-    $('listCount').textContent = list.length ? `（${list.length}件）` : '';
+    $('listCount').textContent = list.length ? `${list.length}件の記録` : '記録なし';
+    await renderCompare(m, total);
 
-    // カテゴリ別(カテゴリの並び順で、0円は出さない)
+    // カテゴリ別(多い順、0円は出さない)
     const sums = {};
     list.forEach((e) => { sums[e.categoryId] = (sums[e.categoryId] || 0) + e.amount; });
+    const ids = Object.keys(sums).filter((id) => sums[id] > 0).sort((a, b) => sums[b] - sums[a]);
+    renderDonut(ids.map((id) => ({ color: catLook(id).color, value: sums[id] })), total,
+      ids.length ? catLook(ids[0]).icon : '🌱');
     const max = Math.max(1, ...Object.values(sums));
     const ul = $('catSums');
     ul.innerHTML = '';
-    const ids = [...state.cats.map((c) => c.id), ...Object.keys(sums).filter((id) => !state.catById[id])];
     for (const id of ids) {
-      if (!sums[id]) continue;
       const li = document.createElement('li');
       const name = state.catById[id] ? state.catById[id].name : '（不明）';
+      const look = catLook(id);
       li.innerHTML = `
-        <div class="cs-row"><span>${esc(name)}</span><strong>${yen(sums[id])}</strong></div>
-        <div class="cs-bar"><span style="width:${(sums[id] / max) * 100}%"></span></div>`;
+        <span class="bubble" style="background:${look.soft}">${esc(look.icon)}</span>
+        <div class="cs-main">
+          <div class="cs-row"><span>${esc(name)}<span class="pct">${Math.round((sums[id] / total) * 100)}%</span></span><strong>${yen(sums[id])}</strong></div>
+          <div class="cs-bar"><span style="width:${(sums[id] / max) * 100}%;background:${look.color}"></span></div>
+        </div>`;
       ul.appendChild(li);
     }
+    renderCalendar(m, list);
 
     // 明細(日付の新しい順)
     const box = $('listEntries');
@@ -461,6 +581,7 @@
         const dayTotal = list.filter((x) => x.date === curDate).reduce((s, x) => s + x.amount, 0);
         const h = document.createElement('div');
         h.className = 'day-head';
+        h.id = 'day-' + curDate;
         h.innerHTML = `<span>${esc(dayLabel(curDate))}</span><span>${yen(dayTotal)}</span>`;
         box.appendChild(h);
         curUl = document.createElement('ul');
@@ -469,6 +590,76 @@
       }
       curUl.appendChild(entryLi(e, false));
     }
+  }
+
+  // 円グラフ(ドーナツ)。segs = [{color, value}]
+  function renderDonut(segs, total, centerIcon) {
+    const r = 52; const C = 2 * Math.PI * r;
+    let offset = 0;
+    let rings = `<circle cx="66" cy="66" r="${r}" fill="none" stroke="#f3eee5" stroke-width="22"/>`;
+    if (total > 0) {
+      for (const sg of segs) {
+        const len = (sg.value / total) * C;
+        // すき間を少しあけて、区切りを見やすく
+        const gap = segs.length > 1 ? Math.min(2, len / 3) : 0;
+        rings += `<circle class="donut-seg" cx="66" cy="66" r="${r}" fill="none" stroke="${sg.color}" stroke-width="22"
+          stroke-dasharray="${Math.max(0, len - gap)} ${C}" stroke-dashoffset="${-offset}"/>`;
+        offset += len;
+      }
+    }
+    $('donut').innerHTML = `<svg viewBox="0 0 132 132" aria-hidden="true">${rings}</svg><div class="donut-center">${esc(centerIcon)}</div>`;
+  }
+
+  // 先月とくらべる(今月なら、先月の同じ日までとくらべる)
+  async function renderCompare(m, total) {
+    const prevList = await DB.expensesInMonth(shiftMonth(m, -1));
+    const isNow = m === ym(new Date());
+    const day = new Date().getDate();
+    const prev = prevList.filter((e) => !isNow || Number(e.date.slice(8)) <= day).reduce((s, e) => s + e.amount, 0);
+    const el = $('compare');
+    el.className = 'compare';
+    el.textContent = '';
+    if (!prev || !total) return;
+    const diff = total - prev;
+    const when = isNow ? '先月の同じころより' : '先月より';
+    if (diff <= 0) { el.classList.add('good'); el.textContent = `${when} ${yen(-diff)} 少なめ 🎉`; }
+    else { el.classList.add('more'); el.textContent = `${when} ${yen(diff)} 多め`; }
+  }
+
+  // 毎日の支出カレンダー(多い日ほど濃い色)
+  function shortYen(n) {
+    if (n >= 10000) return (Math.round(n / 1000) / 10) + '万';
+    if (n >= 1000) return (Math.round(n / 100) / 10) + '千';
+    return String(n);
+  }
+  function renderCalendar(m, list) {
+    const [y, mo] = m.split('-').map(Number);
+    const first = new Date(y, mo - 1, 1).getDay();
+    const daysIn = new Date(y, mo, 0).getDate();
+    const perDay = {};
+    list.forEach((e) => { perDay[e.date] = (perDay[e.date] || 0) + e.amount; });
+    // 家賃のような大きい支出に引っぱられないよう、色の濃さは「上から2番目くらい」を基準に
+    const vals = Object.values(perDay).sort((a, b) => b - a);
+    const ref = Math.max(1, vals[Math.min(1, vals.length - 1)] || 1);
+    const cal = $('cal');
+    let html = '日月火水木金土'.split('').map((w, i) => `<div class="cal-wd${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}">${w}</div>`).join('');
+    for (let i = 0; i < first; i++) html += '<div class="cal-day blank"></div>';
+    const t = today();
+    for (let d = 1; d <= daysIn; d++) {
+      const ds = `${m}-${pad(d)}`;
+      const v = perDay[ds] || 0;
+      const a = v ? 0.18 + 0.72 * Math.min(1, v / ref) : 0;
+      const style = v ? `style="background:rgba(42,157,143,${a.toFixed(2)});${a > 0.55 ? 'color:#fff' : ''}"` : '';
+      const cls = 'cal-day' + (ds === t ? ' today' : '') + (ds > t ? ' future' : '');
+      html += `<button type="button" class="${cls}" data-day="${ds}" ${style}>${d}${v ? `<span class="cal-amt">${shortYen(v)}</span>` : ''}</button>`;
+    }
+    cal.innerHTML = html;
+    cal.querySelectorAll('.cal-day[data-day]').forEach((b) => b.addEventListener('click', () => {
+      const h = document.getElementById('day-' + b.dataset.day);
+      if (!h) { toast(`${dayLabel(b.dataset.day)} の記録はありません`); return; }
+      h.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      h.classList.remove('flash'); void h.offsetWidth; h.classList.add('flash');
+    }));
   }
 
   // ---------- 編集シート ----------
@@ -585,16 +776,44 @@
     state.cats.forEach((c, i) => {
       const li = document.createElement('li');
       li.className = 'cat-edit-row' + (c.hidden ? ' is-hidden' : '');
+      const look = catLook(c.id);
       li.innerHTML = `
+        <button type="button" class="ce-ico" style="background:${look.soft}" aria-label="${esc(c.name)}のマークを変える">${esc(look.icon)}</button>
         <button type="button" class="ce-name">${esc(c.name)}${c.hidden ? '<span class="muted small">（非表示）</span>' : ''}</button>
         <button type="button" class="ce-btn" data-act="up" ${i === 0 ? 'disabled' : ''} aria-label="上へ">▲</button>
         <button type="button" class="ce-btn" data-act="down" ${i === state.cats.length - 1 ? 'disabled' : ''} aria-label="下へ">▼</button>
         <button type="button" class="ce-btn wide" data-act="hide">${c.hidden ? '表示' : 'かくす'}</button>`;
       li.querySelector('.ce-name').addEventListener('click', () => renameCat(c));
+      li.querySelector('.ce-ico').addEventListener('click', () => openIconPicker(c));
       li.querySelectorAll('.ce-btn').forEach((b) => b.addEventListener('click', () => catAction(c, i, b.dataset.act)));
       ul.appendChild(li);
     });
   }
+
+  function openIconPicker(c) {
+    $('iconTitle').textContent = `「${c.name}」のマーク`;
+    const grid = $('iconGrid');
+    grid.innerHTML = '';
+    for (const ic of ICON_CHOICES) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = ic;
+      if (ic === c.icon) b.className = 'selected';
+      b.addEventListener('click', async () => {
+        c.icon = ic;
+        await DB.put('categories', c);
+        $('iconSheet').classList.add('hidden');
+        await loadCats();
+        renderCatEdit();
+        renderRecordForm();
+        refreshAll();
+      });
+      grid.appendChild(b);
+    }
+    $('iconSheet').classList.remove('hidden');
+  }
+  $('iconCancel').addEventListener('click', () => $('iconSheet').classList.add('hidden'));
+  $('iconSheet').addEventListener('click', (ev) => { if (ev.target.id === 'iconSheet') $('iconSheet').classList.add('hidden'); });
 
   async function saveCatOrder() {
     state.cats.forEach((c, i) => { c.order = i; });
@@ -633,7 +852,10 @@
     const name = (prompt('追加するカテゴリの名前') || '').trim();
     if (!name) return;
     if (state.cats.some((x) => x.name === name)) { toast('同じ名前がすでにあります'); return; }
-    await DB.put('categories', { id: DB.newId(), name, order: state.cats.length, hidden: false });
+    await DB.put('categories', {
+      id: DB.newId(), name, order: state.cats.length, hidden: false,
+      icon: iconFor(name), color: PALETTE[state.cats.length % PALETTE.length],
+    });
     await loadCats();
     renderCatEdit();
     renderRecordForm();

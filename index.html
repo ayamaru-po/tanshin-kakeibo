@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>生活費メモ</title>
+  <meta name="theme-color" content="#2f7d6d">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="生活費メモ">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon-v1.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-month" id="topMonth">今月</div>
+    <div class="topbar-total">合計 <strong id="topTotal">¥0</strong></div>
+  </header>
+
+  <main>
+    <!-- ===== 記録 ===== -->
+    <section class="screen active" id="screen-record">
+      <button class="backup-banner hidden" id="backupBanner" type="button">
+        💾 前回のバックアップから1か月以上たちました。<u>設定でバックアップ</u>
+      </button>
+
+      <label class="amount-box">
+        <span class="yen">¥</span>
+        <input id="amount" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="金額" enterkeyhint="done">
+      </label>
+
+      <div class="cat-grid" id="catGrid"></div>
+
+      <details class="more" id="moreBox">
+        <summary>くわしく（日付・支払い・メモ）<span class="more-sum" id="moreSummary"></span></summary>
+        <div class="field">
+          <span class="field-label">日付</span>
+          <input id="date" type="date">
+        </div>
+        <div class="field">
+          <span class="field-label">支払い</span>
+          <div class="seg" id="paySeg"></div>
+        </div>
+        <div class="field">
+          <span class="field-label">メモ</span>
+          <input id="memo" type="text" placeholder="なくてもOK" autocomplete="off" enterkeyhint="done">
+        </div>
+      </details>
+
+      <button class="big-btn primary" id="saveBtn" type="button">登録する</button>
+
+      <h2 class="sub-title">最近の記録</h2>
+      <ul class="entry-list" id="recentList"></ul>
+    </section>
+
+    <!-- ===== 一覧 ===== -->
+    <section class="screen" id="screen-list">
+      <div class="month-nav">
+        <button type="button" class="nav-btn" id="prevMonth" aria-label="前の月">◀</button>
+        <div class="month-label" id="listMonthLabel"></div>
+        <button type="button" class="nav-btn" id="nextMonth" aria-label="次の月">▶</button>
+      </div>
+      <div class="month-total">合計 <strong id="listTotal">¥0</strong> <span id="listCount" class="muted"></span></div>
+      <ul class="cat-sums" id="catSums"></ul>
+      <h2 class="sub-title">明細 <span class="muted small">（押すと直せます）</span></h2>
+      <div id="listEntries"></div>
+    </section>
+
+    <!-- ===== 送る ===== -->
+    <section class="screen" id="screen-send">
+      <h2 class="title">CSVで送る</h2>
+      <p class="hint">送りたい月を選んで、下のボタンを押してください。LINEを選ぶとそのまま送れます。</p>
+      <div class="field">
+        <span class="field-label">送る月</span>
+        <select id="sendMonth"></select>
+      </div>
+      <div class="send-preview" id="sendPreview"></div>
+      <button class="big-btn primary" id="sendBtn" type="button">📤 LINEなどで送る</button>
+      <p class="hint small" id="sendNote"></p>
+    </section>
+
+    <!-- ===== 設定 ===== -->
+    <section class="screen" id="screen-settings">
+      <h2 class="title">バックアップ</h2>
+      <div class="card">
+        <p>最後にバックアップした日：<strong id="lastBackup">まだしていません</strong></p>
+        <p class="hint small">機種変更やデータが消えたときのために、月に1回くらいバックアップを保存してください（自分宛てのLINEやメールに送っておくと安心です）。</p>
+        <button class="big-btn primary" id="backupBtn" type="button">💾 バックアップを保存</button>
+        <button class="big-btn" id="restoreBtn" type="button">📂 バックアップから戻す</button>
+        <input type="file" id="restoreFile" accept=".json,application/json" hidden>
+      </div>
+
+      <h2 class="title">カテゴリ</h2>
+      <p class="hint small">名前を押すと変えられます。▲▼で並び替え。</p>
+      <ul class="cat-edit" id="catEdit"></ul>
+      <button class="big-btn" id="addCatBtn" type="button">＋ カテゴリを追加</button>
+
+      <p class="version muted small" id="versionLabel"></p>
+    </section>
+  </main>
+
+  <nav class="tabbar">
+    <button type="button" class="tab active" data-screen="record"><span class="tab-ico">✏️</span>記録</button>
+    <button type="button" class="tab" data-screen="list"><span class="tab-ico">📅</span>一覧</button>
+    <button type="button" class="tab" data-screen="send"><span class="tab-ico">📤</span>送る</button>
+    <button type="button" class="tab" data-screen="settings"><span class="tab-ico">⚙️</span>設定</button>
+  </nav>
+
+  <!-- 編集シート -->
+  <div class="sheet-bg hidden" id="editSheet">
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="editTitle">
+      <h2 class="title" id="editTitle">記録を直す</h2>
+      <label class="amount-box small-box">
+        <span class="yen">¥</span>
+        <input id="editAmount" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off">
+      </label>
+      <div class="cat-grid compact" id="editCatGrid"></div>
+      <div class="field">
+        <span class="field-label">日付</span>
+        <input id="editDate" type="date">
+      </div>
+      <div class="field">
+        <span class="field-label">支払い</span>
+        <div class="seg" id="editPaySeg"></div>
+      </div>
+      <div class="field">
+        <span class="field-label">メモ</span>
+        <input id="editMemo" type="text" autocomplete="off">
+      </div>
+      <button class="big-btn primary" id="editSave" type="button">保存する</button>
+      <div class="row2">
+        <button class="big-btn" id="editCancel" type="button">やめる</button>
+        <button class="big-btn danger" id="editDelete" type="button">削除</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast"><span id="toastMsg"></span><button type="button" id="toastAction" class="hidden"></button></div>
+
+  <script src="db.js"></script>
+  <script src="csv.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

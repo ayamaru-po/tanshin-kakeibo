@@ -104,15 +104,15 @@ main {
 .cat-btn:active { transform: scale(.94); }
 .cat-ico {
   display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%;
-  background: var(--c-soft); font-size: 22px; line-height: 1;
+  background: var(--c-soft); color: var(--c); font-size: 19px; font-weight: 800; line-height: 1;
 }
 .cat-note { display: block; font-size: 10px; font-weight: 400; white-space: nowrap; color: var(--muted); }
 .cat-btn.selected { border-color: var(--c); background: var(--c-soft); animation: pick .3s ease; }
-.cat-btn.selected .cat-ico { background: var(--c); }
+.cat-btn.selected .cat-ico { background: var(--c); color: #fff; }
 @keyframes pick { 40% { transform: scale(1.07); } 100% { transform: none; } }
 .cat-grid.compact { gap: 8px; }
 .cat-grid.compact .cat-btn { min-height: 74px; font-size: 14px; }
-.cat-grid.compact .cat-ico { width: 34px; height: 34px; font-size: 19px; }
+.cat-grid.compact .cat-ico { width: 34px; height: 34px; font-size: 16px; }
 
 /* ---------- くわしく ---------- */
 .more { margin-top: 14px; background: var(--card); border-radius: 18px; padding: 0 16px; box-shadow: var(--shadow); }
@@ -147,7 +147,7 @@ main {
 
 /* ---------- 大きいボタン ---------- */
 .big-btn {
-  display: block; width: 100%; margin-top: 12px;
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 12px;
   min-height: 62px; border-radius: 20px; border: 2px solid var(--line);
   background: var(--card); font-size: 19px; font-weight: 800;
   transition: transform .1s ease;
@@ -163,6 +163,9 @@ main {
 .save-btn.ready { background: var(--accent); border-color: var(--accent); box-shadow: 0 5px 0 #d9813d; }
 .save-btn.ready:active { box-shadow: 0 1px 0 #d9813d; }
 .big-btn.danger { color: var(--danger); border-color: #f1cdc8; }
+/* ファイル選びの input は見えなくして、label(ボタンの見た目)を押してひらく */
+.file-input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; clip: rect(0 0 0 0); pointer-events: none; }
+.ico { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
 /* ---------- バックアップのお知らせ ---------- */
@@ -180,7 +183,7 @@ main {
   min-height: 64px; box-shadow: var(--shadow);
 }
 .entry:active { background: var(--main-soft); }
-.bubble { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 50%; font-size: 22px; line-height: 1; }
+.bubble { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 50%; font-size: 18px; font-weight: 800; line-height: 1; }
 .entry-main { flex: 1; min-width: 0; }
 .entry-cat { font-weight: 700; }
 .entry-sub { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -204,8 +207,10 @@ main {
 .donut-wrap { width: 132px; height: 132px; flex: none; position: relative; }
 .donut-wrap svg { width: 100%; height: 100%; transform: rotate(-90deg); }
 .donut-wrap .donut-center {
-  position: absolute; inset: 0; display: grid; place-items: center; text-align: center; font-size: 28px;
+  position: absolute; inset: 0; display: grid; place-items: center; text-align: center;
+  font-size: 13px; font-weight: 800; line-height: 1.3; padding: 0 26px; word-break: keep-all; overflow-wrap: anywhere;
 }
+.donut-k { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
 .donut-seg { transition: stroke-dasharray .6s ease; }
 .summary-text { flex: 1; min-width: 0; }
 .summary-total { font-size: 32px; font-weight: 800; line-height: 1.2; }
@@ -223,7 +228,7 @@ main {
 .cs-bar { height: 7px; background: #f3eee5; border-radius: 4px; margin-top: 4px; overflow: hidden; }
 .cs-bar span { display: block; height: 100%; border-radius: 4px; animation: grow .7s ease; transform-origin: left; }
 @keyframes grow { from { transform: scaleX(0); } }
-.cat-sums .bubble { width: 36px; height: 36px; font-size: 19px; }
+.cat-sums .bubble { width: 36px; height: 36px; font-size: 16px; }
 
 /* カレンダー */
 .cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
@@ -243,7 +248,6 @@ main {
 /* ---------- 送る ---------- */
 .send-hero { display: flex; align-items: center; gap: 14px; }
 .send-hero p { margin: 0; }
-.send-ico { font-size: 44px; line-height: 1; }
 .send-preview { background: var(--card); border-radius: 18px; padding: 14px 16px; margin-top: 12px; font-size: 18px; box-shadow: var(--shadow); }
 
 /* ---------- 設定 ---------- */
@@ -253,7 +257,7 @@ main {
   background: var(--card); border-radius: 16px; padding: 6px; margin-bottom: 8px; box-shadow: var(--shadow);
 }
 .cat-edit-row.is-hidden { opacity: .55; }
-.ce-ico { border: none; padding: 0; width: 52px; height: 52px; border-radius: 50%; font-size: 26px; flex: none; }
+.ce-ico { border: none; padding: 0; width: 48px; height: 48px; border-radius: 50%; font-size: 19px; font-weight: 800; color: #fff; flex: none; }
 .ce-name {
   flex: 1; min-width: 0; text-align: left; min-height: 52px; padding: 0 6px;
   border: none; background: transparent; font-weight: 700; font-size: 16px;
@@ -264,10 +268,8 @@ main {
 .version { text-align: center; margin-top: 30px; }
 
 .icon-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
-.icon-grid button {
-  aspect-ratio: 1; border: 2px solid var(--line); border-radius: 16px; background: #fff; font-size: 28px; padding: 0;
-}
-.icon-grid button.selected { border-color: var(--main); background: var(--main-soft); }
+.icon-grid button { aspect-ratio: 1; border: 4px solid #fff; border-radius: 50%; padding: 0; box-shadow: var(--shadow); }
+.icon-grid button.selected { outline: 3px solid var(--text); outline-offset: 2px; }
 
 /* ---------- 下のタブ ---------- */
 .tabbar {
@@ -280,9 +282,9 @@ main {
   border: none; background: transparent; font-size: 12px; color: var(--muted); border-radius: 16px;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
 }
-.tab-ico { font-size: 23px; line-height: 1; filter: grayscale(1); opacity: .55; transition: transform .2s ease; }
+.tab-ico { width: 25px; height: 25px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; transition: transform .2s ease; }
 .tab.active { color: var(--main-dark); font-weight: 800; background: var(--main-soft); }
-.tab.active .tab-ico { filter: none; opacity: 1; transform: translateY(-1px) scale(1.08); }
+.tab.active .tab-ico { transform: translateY(-1px) scale(1.08); stroke-width: 2.4; }
 
 /* ---------- シート ---------- */
 .sheet-bg {
@@ -326,15 +328,20 @@ main {
 }
 .cheer.out .cheer-card { animation: popout .3s ease forwards; }
 .cheer-ico {
-  display: grid; place-items: center; width: 92px; height: 92px; margin: 0 auto 8px;
-  border-radius: 50%; font-size: 50px; line-height: 1;
+  display: grid; place-items: center; width: 84px; height: 84px; margin: 0 auto 10px;
+  border-radius: 50%; background: var(--main);
+}
+.cheer-ico::after { /* チェックマーク */
+  content: ""; width: 22px; height: 40px; margin-top: -8px;
+  border: solid #fff; border-width: 0 8px 8px 0; border-radius: 2px; transform: rotate(45deg);
 }
 .cheer-amt { font-size: 36px; font-weight: 800; }
 .cheer-msg { font-size: 19px; font-weight: 800; color: var(--accent); margin-top: 2px; }
 .spark {
-  position: absolute; left: 50%; top: 40%; font-size: 26px; pointer-events: none;
+  position: absolute; left: 50%; top: 40%; width: 11px; height: 11px; border-radius: 50%; pointer-events: none;
   animation: spark .9s ease-out forwards;
 }
+.spark.sq { border-radius: 2px; width: 9px; height: 13px; }
 @keyframes pop { from { transform: scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes popout { to { transform: scale(.8); opacity: 0; } }
 @keyframes spark {

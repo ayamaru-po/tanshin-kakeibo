@@ -78,28 +78,21 @@
   // ---------- カテゴリの絵と色 ----------
   const PALETTE = ['#f4a261', '#e76f51', '#e9c46a', '#8ab17d', '#5aa9e6', '#7fc8f8',
     '#b392d6', '#f28fad', '#2a9d8f', '#d4a373', '#ef6f6c', '#9aa5b1'];
-  const ICON_RULES = [
-    [/外食|ランチ|飲食|カフェ/, '🍜'], [/食/, '🍚'], [/日用/, '🧻'], [/家賃|住|管理費/, '🏠'],
-    [/光熱|水道|電気|ガス/, '💡'], [/通信|携帯|スマホ|ネット/, '📱'], [/交通|帰省|電車|ガソリン|車/, '🚃'],
-    [/交際|飲み|お祝|プレゼント/, '🍻'], [/趣味|娯楽|レジャー|遊/, '🎮'], [/衣|美容|服|床屋/, '👕'],
-    [/医療|病院|薬/, '💊'], [/その他/, '📦'],
-  ];
-  const ICON_CHOICES = ['🍚', '🍜', '🍱', '🍙', '🥩', '🍺', '🍻', '☕', '🧻', '🧴', '🏠', '💡',
-    '💧', '🔥', '📱', '💻', '🚃', '🚗', '⛽', '✈️', '🎁', '🎮', '📚', '🎬', '⚽', '⛳', '👕', '✂️',
-    '💊', '🏥', '🐶', '👶', '💰', '🧾', '📦', '🏷️'];
-  function iconFor(name) {
-    const r = ICON_RULES.find(([re]) => re.test(name));
-    return r ? r[1] : '🏷️';
-  }
   // 色を薄くする(背景用)
   function soft(hex, a = 0.18) {
     const n = parseInt(hex.slice(1), 16);
     return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
   }
+  // カテゴリの目じるし: 色つきの丸に、名前の1文字目(「交通費（帰省を含む）」→「交」)
+  function initialOf(name) { return (name || '？').replace(/^[\s（(]+/, '').charAt(0) || '？'; }
   function catLook(id) {
     const c = state.catById[id];
     const color = (c && c.color) || '#9aa5b1';
-    return { icon: (c && c.icon) || '❔', color, soft: soft(color) };
+    return { icon: (state.initials && state.initials[id]) || initialOf(c && c.name), color, soft: soft(color) };
+  }
+  function bubbleHtml(id, cls = 'bubble') {
+    const look = catLook(id);
+    return `<span class="${cls}" style="background:${look.soft};color:${look.color}">${esc(look.icon)}</span>`;
   }
 
   // ---------- カテゴリボタン・支払いボタン ----------
@@ -137,12 +130,20 @@
   async function loadCats() {
     state.cats = await DB.categories();
     for (const [i, c] of state.cats.entries()) {
-      if (c.icon && c.color) continue;
-      c.icon = c.icon || iconFor(c.name);
-      c.color = c.color || PALETTE[i % PALETTE.length];
+      if (c.color) continue;
+      c.color = PALETTE[i % PALETTE.length];
       await DB.put('categories', c);
     }
     state.catById = Object.fromEntries(state.cats.map((c) => [c.id, c]));
+    // 丸の中の1文字が重ならないように(交通費=「交」、交際費=「際」)
+    const used = new Set();
+    state.initials = {};
+    for (const c of state.cats) {
+      const chars = [...c.name.replace(/[（(].*$/, '').replace(/[・\s]/g, '')];
+      const ch = chars.find((x) => !used.has(x)) || chars[0] || '？';
+      used.add(ch);
+      state.initials[c.id] = ch;
+    }
   }
 
   // ---------- 品目リスト(レシートの中身) ----------
@@ -230,7 +231,7 @@
     const cat = state.catById[state.selectedCat];
     const ready = !!(amount && cat);
     $('saveBtn').classList.toggle('ready', ready);
-    $('saveBtn').textContent = ready ? `${cat.icon} ${cat.name.replace(/[（(].*$/, '')} ${yen(amount)} を登録` : '登録する';
+    $('saveBtn').textContent = ready ? `${cat.name.replace(/[（(].*$/, '')} ${yen(amount)} を登録` : '登録する';
   }
 
   function updateMoreSummary() {
@@ -289,22 +290,22 @@
     const monthCount = all.filter((e) => e.date.slice(0, 7) === ym(new Date())).length;
     const firstToday = all.filter((e) => ymd(new Date(e.createdAt)) === today()).length === 1;
     let msg = PRAISE[Math.floor(Math.random() * PRAISE.length)];
-    if (firstToday && MILESTONES.includes(st.days)) msg = `🔥 ${st.days}日連続達成！`;
+    if (firstToday && MILESTONES.includes(st.days)) msg = `${st.days}日連続で記録！`;
     else if (monthCount === 1) msg = '今月はじめての記録！';
     else if (monthCount % 10 === 0) msg = `今月${monthCount}件目！すごい！`;
-    $('cheerIco').textContent = look.icon;
-    $('cheerIco').style.background = look.soft;
+    $('cheerIco').style.background = look.color;
     $('cheerAmt').textContent = yen(rec.amount);
     $('cheerMsg').textContent = msg;
     const box = $('cheer');
     const card = box.querySelector('.cheer-card');
     card.querySelectorAll('.spark').forEach((x) => x.remove());
-    const marks = ['✨', '🪙', '⭐', look.icon];
-    for (let i = 0; i < 10; i++) {
+    // 紙ふぶき(色つきの小さな丸と四角)
+    const colors = [look.color, '#f4a261', '#e9c46a', '#2a9d8f', '#f28fad'];
+    for (let i = 0; i < 12; i++) {
       const sp = document.createElement('span');
-      sp.className = 'spark';
-      sp.textContent = marks[i % marks.length];
-      const ang = (Math.PI * 2 * i) / 10 + Math.random() * 0.4;
+      sp.className = 'spark' + (i % 2 ? ' sq' : '');
+      sp.style.background = colors[i % colors.length];
+      const ang = (Math.PI * 2 * i) / 12 + Math.random() * 0.4;
       const dist = 90 + Math.random() * 50;
       sp.style.setProperty('--dx', `${Math.cos(ang) * dist}px`);
       sp.style.setProperty('--dy', `${Math.sin(ang) * dist}px`);
@@ -361,7 +362,6 @@
     receiptUrl = null;
   }
 
-  $('receiptBtn').addEventListener('click', () => $('receiptFile').click());
   $('receiptClear').addEventListener('click', clearReceipt);
   $('receiptThumb').addEventListener('click', () => {
     $('photoBig').src = receiptUrl;
@@ -372,7 +372,8 @@
   $('receiptFile').addEventListener('change', async (ev) => {
     const file = ev.target.files[0];
     ev.target.value = '';
-    if (!file || ocrRunning) return;
+    if (!file) return;
+    if (ocrRunning) { toast('いま読み取り中です。少し待ってください'); return; }
     ocrRunning = true;
     clearReceipt();
     receiptUrl = URL.createObjectURL(file);
@@ -429,12 +430,11 @@
     const li = document.createElement('li');
     li.className = 'entry';
     const cat = state.catById[e.categoryId];
-    const look = catLook(e.categoryId);
     li.innerHTML = `
-      <span class="bubble" style="background:${look.soft}">${esc(look.icon)}</span>
+      ${bubbleHtml(e.categoryId)}
       <div class="entry-main">
         <div class="entry-cat">${esc(cat ? cat.name : '（不明）')}</div>
-        <div class="entry-sub">${showDate ? esc(dayLabel(e.date)) + '・' : ''}${esc(FileOut.PAY_LABEL[e.payment] || '')}${e.items && e.items.length ? '・🧾' + e.items.length + '品' : ''}${e.memo ? '・' + esc(e.memo) : ''}</div>
+        <div class="entry-sub">${showDate ? esc(dayLabel(e.date)) + '・' : ''}${esc(FileOut.PAY_LABEL[e.payment] || '')}${e.items && e.items.length ? '・品目' + e.items.length : ''}${e.memo ? '・' + esc(e.memo) : ''}</div>
       </div>
       <div class="entry-amt">${yen(e.amount)}</div>`;
     li.addEventListener('click', () => openEdit(e));
@@ -460,8 +460,8 @@
     const todaySum = list.filter((e) => e.date === today()).reduce((s, e) => s + e.amount, 0);
     $('heroSub').textContent = `記録 ${list.length}件 ・ 今日 ${yen(todaySum)}`;
     const st = streakOf(await DB.allExpenses());
-    $('streak').textContent = st.todayDone ? `🔥 ${st.days}日連続`
-      : st.days ? `🔥 ${st.days}日連続・今日もつなげよう` : '✏️ 今日の記録をつけよう';
+    $('streak').textContent = st.todayDone ? `${st.days}日連続で記録中`
+      : st.days ? `${st.days}日連続・今日もつなげよう` : '今日の記録をつけよう';
   }
 
   // ---------- 品目・メモでさがす ----------
@@ -519,9 +519,8 @@
       const li = document.createElement('li');
       li.className = 'entry';
       const cat = state.catById[h.e.categoryId];
-      const look = catLook(h.e.categoryId);
       li.innerHTML = `
-        <span class="bubble" style="background:${look.soft}">${esc(look.icon)}</span>
+        ${bubbleHtml(h.e.categoryId)}
         <div class="entry-main">
           <div class="entry-cat">${esc(h.name)}</div>
           <div class="entry-sub">${esc(h.e.date.slice(0, 4))}年${esc(dayLabel(h.e.date))}・${esc(cat ? cat.name : '')}</div>
@@ -549,8 +548,8 @@
     const sums = {};
     list.forEach((e) => { sums[e.categoryId] = (sums[e.categoryId] || 0) + e.amount; });
     const ids = Object.keys(sums).filter((id) => sums[id] > 0).sort((a, b) => sums[b] - sums[a]);
-    renderDonut(ids.map((id) => ({ color: catLook(id).color, value: sums[id] })), total,
-      ids.length ? catLook(ids[0]).icon : '🌱');
+    const topName = ids.length && state.catById[ids[0]] ? state.catById[ids[0]].name.replace(/[（(].*$/, '') : '';
+    renderDonut(ids.map((id) => ({ color: catLook(id).color, value: sums[id] })), total, topName);
     const max = Math.max(1, ...Object.values(sums));
     const ul = $('catSums');
     ul.innerHTML = '';
@@ -559,7 +558,7 @@
       const name = state.catById[id] ? state.catById[id].name : '（不明）';
       const look = catLook(id);
       li.innerHTML = `
-        <span class="bubble" style="background:${look.soft}">${esc(look.icon)}</span>
+        ${bubbleHtml(id)}
         <div class="cs-main">
           <div class="cs-row"><span>${esc(name)}<span class="pct">${Math.round((sums[id] / total) * 100)}%</span></span><strong>${yen(sums[id])}</strong></div>
           <div class="cs-bar"><span style="width:${(sums[id] / max) * 100}%;background:${look.color}"></span></div>
@@ -593,7 +592,7 @@
   }
 
   // 円グラフ(ドーナツ)。segs = [{color, value}]
-  function renderDonut(segs, total, centerIcon) {
+  function renderDonut(segs, total, topName) {
     const r = 52; const C = 2 * Math.PI * r;
     let offset = 0;
     let rings = `<circle cx="66" cy="66" r="${r}" fill="none" stroke="#f3eee5" stroke-width="22"/>`;
@@ -607,7 +606,7 @@
         offset += len;
       }
     }
-    $('donut').innerHTML = `<svg viewBox="0 0 132 132" aria-hidden="true">${rings}</svg><div class="donut-center">${esc(centerIcon)}</div>`;
+    $('donut').innerHTML = `<svg viewBox="0 0 132 132" aria-hidden="true">${rings}</svg><div class="donut-center">${topName ? `<span><span class="donut-k">いちばん</span>${esc(topName)}</span>` : ''}</div>`;
   }
 
   // 先月とくらべる(今月なら、先月の同じ日までとくらべる)
@@ -622,7 +621,7 @@
     if (!prev || !total) return;
     const diff = total - prev;
     const when = isNow ? '先月の同じころより' : '先月より';
-    if (diff <= 0) { el.classList.add('good'); el.textContent = `${when} ${yen(-diff)} 少なめ 🎉`; }
+    if (diff <= 0) { el.classList.add('good'); el.textContent = `${when} ${yen(-diff)} 少なめ`; }
     else { el.classList.add('more'); el.textContent = `${when} ${yen(diff)} 多め`; }
   }
 
@@ -778,7 +777,7 @@
       li.className = 'cat-edit-row' + (c.hidden ? ' is-hidden' : '');
       const look = catLook(c.id);
       li.innerHTML = `
-        <button type="button" class="ce-ico" style="background:${look.soft}" aria-label="${esc(c.name)}のマークを変える">${esc(look.icon)}</button>
+        <button type="button" class="ce-ico" style="background:${look.color}" aria-label="${esc(c.name)}の色を変える">${esc(look.icon)}</button>
         <button type="button" class="ce-name">${esc(c.name)}${c.hidden ? '<span class="muted small">（非表示）</span>' : ''}</button>
         <button type="button" class="ce-btn" data-act="up" ${i === 0 ? 'disabled' : ''} aria-label="上へ">▲</button>
         <button type="button" class="ce-btn" data-act="down" ${i === state.cats.length - 1 ? 'disabled' : ''} aria-label="下へ">▼</button>
@@ -791,16 +790,17 @@
   }
 
   function openIconPicker(c) {
-    $('iconTitle').textContent = `「${c.name}」のマーク`;
+    $('iconTitle').textContent = `「${c.name}」の色`;
     const grid = $('iconGrid');
     grid.innerHTML = '';
-    for (const ic of ICON_CHOICES) {
+    for (const col of PALETTE) {
       const b = document.createElement('button');
       b.type = 'button';
-      b.textContent = ic;
-      if (ic === c.icon) b.className = 'selected';
+      b.style.background = col;
+      b.setAttribute('aria-label', '色');
+      if (col === c.color) b.className = 'selected';
       b.addEventListener('click', async () => {
-        c.icon = ic;
+        c.color = col;
         await DB.put('categories', c);
         $('iconSheet').classList.add('hidden');
         await loadCats();
@@ -854,7 +854,7 @@
     if (state.cats.some((x) => x.name === name)) { toast('同じ名前がすでにあります'); return; }
     await DB.put('categories', {
       id: DB.newId(), name, order: state.cats.length, hidden: false,
-      icon: iconFor(name), color: PALETTE[state.cats.length % PALETTE.length],
+      color: PALETTE[state.cats.length % PALETTE.length],
     });
     await loadCats();
     renderCatEdit();
@@ -873,7 +873,6 @@
     renderBackupBanner();
   });
 
-  $('restoreBtn').addEventListener('click', () => $('restoreFile').click());
   $('restoreFile').addEventListener('change', async (ev) => {
     const f = ev.target.files[0];
     ev.target.value = '';

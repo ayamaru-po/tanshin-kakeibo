@@ -28,11 +28,14 @@
       </div>
 
       <button class="backup-banner hidden" id="backupBanner" type="button">
-        💾 前回のバックアップから1か月以上たちました。<u>設定でバックアップ</u>
+        前回のバックアップから1か月以上たちました。<u>設定でバックアップ</u>
       </button>
 
-      <button class="big-btn receipt-btn" id="receiptBtn" type="button">📷 レシートを読む</button>
-      <input type="file" id="receiptFile" accept="image/*" hidden>
+      <label class="big-btn receipt-btn" id="receiptBtn" for="receiptFile">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-2.5h6L17 8h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></svg>
+        レシートを読む
+      </label>
+      <input type="file" id="receiptFile" class="file-input" accept="image/*">
       <div class="receipt-result hidden" id="receiptResult">
         <div class="receipt-top">
           <img id="receiptThumb" alt="読み込んだレシート">
@@ -75,8 +78,8 @@
 
     <!-- ===== 一覧 ===== -->
     <section class="screen" id="screen-list">
-      <h1 class="page-title">📊 ふりかえり</h1>
-      <input id="itemSearch" class="search-input" type="search" placeholder="🔍 品目・メモでさがす（例：米）" autocomplete="off" enterkeyhint="search">
+      <h1 class="page-title">ふりかえり</h1>
+      <input id="itemSearch" class="search-input" type="search" placeholder="品目・メモでさがす（例：米）" autocomplete="off" enterkeyhint="search">
       <div id="searchView" class="hidden">
         <div class="search-sum" id="searchSum"></div>
         <ul class="entry-list" id="searchList"></ul>
@@ -100,7 +103,7 @@
         <ul class="cat-sums" id="catSums"></ul>
       </div>
       <div class="card cal-card">
-        <div class="card-title">📅 毎日の支出 <span class="muted small">（日付を押すと明細へ）</span></div>
+        <div class="card-title">毎日の支出 <span class="muted small">（日付を押すと明細へ）</span></div>
         <div class="cal" id="cal"></div>
       </div>
       <h2 class="sub-title">明細 <span class="muted small">（押すと直せます）</span></h2>
@@ -110,9 +113,8 @@
 
     <!-- ===== 送る ===== -->
     <section class="screen" id="screen-send">
-      <h1 class="page-title">📮 家計簿に送る</h1>
+      <h1 class="page-title">家計簿に送る</h1>
       <div class="card send-hero">
-        <div class="send-ico">📨</div>
         <p>月のはじめに、先月分をLINEで送ろう。<br><span class="muted small">選んだ月の記録がCSVファイルになります。</span></p>
       </div>
       <div class="field">
@@ -120,24 +122,24 @@
         <select id="sendMonth"></select>
       </div>
       <div class="send-preview" id="sendPreview"></div>
-      <button class="big-btn primary" id="sendBtn" type="button">📤 LINEなどで送る</button>
+      <button class="big-btn primary" id="sendBtn" type="button">LINEなどで送る</button>
       <p class="hint small" id="sendNote"></p>
     </section>
 
     <!-- ===== 設定 ===== -->
     <section class="screen" id="screen-settings">
-      <h1 class="page-title">⚙️ 設定</h1>
+      <h1 class="page-title">設定</h1>
       <h2 class="title">バックアップ</h2>
       <div class="card">
         <p>最後にバックアップした日：<strong id="lastBackup">まだしていません</strong></p>
         <p class="hint small">機種変更やデータが消えたときのために、月に1回くらいバックアップを保存してください（自分宛てのLINEやメールに送っておくと安心です）。</p>
-        <button class="big-btn primary" id="backupBtn" type="button">💾 バックアップを保存</button>
-        <button class="big-btn" id="restoreBtn" type="button">📂 バックアップから戻す</button>
-        <input type="file" id="restoreFile" accept=".json,application/json" hidden>
+        <button class="big-btn primary" id="backupBtn" type="button">バックアップを保存</button>
+        <label class="big-btn" id="restoreBtn" for="restoreFile">バックアップから戻す</label>
+        <input type="file" id="restoreFile" class="file-input" accept=".json,application/json">
       </div>
 
       <h2 class="title">カテゴリ</h2>
-      <p class="hint small">マークを押すと絵が変わります。名前を押すと名前を変えられます。▲▼で並び替え。</p>
+      <p class="hint small">丸を押すと色が変わります。名前を押すと名前を変えられます。▲▼で並び替え。</p>
       <ul class="cat-edit" id="catEdit"></ul>
       <button class="big-btn" id="addCatBtn" type="button">＋ カテゴリを追加</button>
 
@@ -146,10 +148,10 @@
   </main>
 
   <nav class="tabbar">
-    <button type="button" class="tab active" data-screen="record"><span class="tab-ico">✏️</span>記録</button>
-    <button type="button" class="tab" data-screen="list"><span class="tab-ico">📊</span>ふりかえり</button>
-    <button type="button" class="tab" data-screen="send"><span class="tab-ico">📤</span>送る</button>
-    <button type="button" class="tab" data-screen="settings"><span class="tab-ico">⚙️</span>設定</button>
+    <button type="button" class="tab active" data-screen="record"><svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>記録</button>
+    <button type="button" class="tab" data-screen="list"><svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>ふりかえり</button>
+    <button type="button" class="tab" data-screen="send"><svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3L3 11l7 2.5L12.5 21z"/><path d="M21 3L10 13.5"/></svg>送る</button>
+    <button type="button" class="tab" data-screen="settings"><svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>設定</button>
   </nav>
 
   <!-- 編集シート -->
@@ -194,7 +196,7 @@
   <!-- カテゴリの絵をえらぶ -->
   <div class="sheet-bg hidden" id="iconSheet">
     <div class="sheet">
-      <h2 class="title" id="iconTitle">マークをえらぶ</h2>
+      <h2 class="title" id="iconTitle">色をえらぶ</h2>
       <div class="icon-grid" id="iconGrid"></div>
       <button class="big-btn" id="iconCancel" type="button">やめる</button>
     </div>

@@ -5,8 +5,12 @@
 //   sw.js の中身が1文字でも変わると、スマホが「新しい版がある」と気づき、
 //   新しいファイル一式を取り直して、古い版のキャッシュを丸ごと消します。
 //   アプリの設定画面の一番下に、いま動いている版番号が出ます。
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const CACHE = 'tanshin-v' + VERSION;
+// レシート読み取りの部品(ocr/ フォルダ、数MB)は別の箱にしまう。
+// アプリを更新しても毎回ダウンロードし直さないよう、VERSION とは別の番号にしている。
+// ocr/ の中身(Tesseract.js)を入れ替えたときだけ、この番号を変える。
+const OCR_CACHE = 'tanshin-ocr-7.0.0';
 
 // オフライン用に覚えておくファイル(ファイルを増やしたらここにも足す)
 const FILES = [
@@ -16,6 +20,7 @@ const FILES = [
   'app.js',
   'db.js',
   'csv.js',
+  'ocr.js',
   'manifest.webmanifest',
   'icons/icon-192.png',
   'icons/icon-512.png',
@@ -41,7 +46,9 @@ self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     // 古い版のキャッシュは全部消す
     const keys = await caches.keys();
-    await Promise.all(keys.filter((k) => k.startsWith('tanshin-v') && k !== CACHE).map((k) => caches.delete(k)));
+    await Promise.all(keys
+      .filter((k) => (k.startsWith('tanshin-v') && k !== CACHE) || (k.startsWith('tanshin-ocr-') && k !== OCR_CACHE))
+      .map((k) => caches.delete(k)));
     await self.clients.claim();
   })());
 });
@@ -52,6 +59,20 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+
+  // レシート読み取りの部品: 初めて使ったときにネットから取り、以後は端末に覚えたものを使う
+  const scope = new URL(self.registration.scope);
+  if (url.pathname.startsWith(scope.pathname + 'ocr/')) {
+    event.respondWith((async () => {
+      const cache = await caches.open(OCR_CACHE);
+      const hit = await cache.match(req, { ignoreSearch: true });
+      if (hit) return hit;
+      const res = await fetch(req);
+      if (res.ok) await cache.put(req, res.clone());
+      return res;
+    })());
+    return;
+  }
 
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);

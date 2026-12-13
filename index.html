@@ -27,6 +27,16 @@
         💾 前回のバックアップから1か月以上たちました。<u>設定でバックアップ</u>
       </button>
 
+      <button class="big-btn receipt-btn" id="receiptBtn" type="button">📷 レシートを読む</button>
+      <input type="file" id="receiptFile" accept="image/*" hidden>
+      <div class="receipt-result hidden" id="receiptResult">
+        <img id="receiptThumb" alt="読み込んだレシート">
+        <div class="receipt-text">
+          <p id="receiptMsg"></p>
+          <button type="button" class="link-btn" id="receiptClear">写真を閉じる</button>
+        </div>
+      </div>
+
       <label class="amount-box">
         <span class="yen">¥</span>
         <input id="amount" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="金額" enterkeyhint="done">
@@ -138,10 +148,21 @@
     </div>
   </div>
 
+  <div class="busy hidden" id="busy">
+    <div class="busy-box">
+      <div class="spinner"></div>
+      <p id="busyMsg">読み取り中…</p>
+      <p class="small muted" id="busySub"></p>
+    </div>
+  </div>
+
+  <div class="photo-view hidden" id="photoView"><img id="photoBig" alt="レシートの拡大"><p>画面を押すと閉じます</p></div>
+
   <div class="toast hidden" id="toast"><span id="toastMsg"></span><button type="button" id="toastAction" class="hidden"></button></div>
 
   <script src="db.js"></script>
   <script src="csv.js"></script>
+  <script src="ocr.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

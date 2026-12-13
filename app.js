@@ -148,6 +148,7 @@
     $('date').value = today();
     state.selectedCat = null;
     $('moreBox').open = false;
+    clearReceipt();
     renderRecordForm();
     if (navigator.vibrate) navigator.vibrate(30);
     toast(`${catName} ${yen(amount)} を登録しました`, '取り消す', async () => {
@@ -156,6 +157,92 @@
       refreshAll();
     });
     refreshAll();
+  });
+
+  // ---------- レシート読み取り ----------
+  let receiptUrl = null;
+  let ocrRunning = false;
+  const OCR_STEP = {
+    'loading tesseract core': '読み取りの準備中…',
+    'initializing tesseract': '読み取りの準備中…',
+    'loading language traineddata': '日本語の文字データを準備中…',
+    'initializing api': '読み取りの準備中…',
+    'recognizing text': 'レシートを読んでいます…',
+  };
+
+  function showBusy(msg, sub) {
+    $('busyMsg').textContent = msg;
+    $('busySub').textContent = sub || '';
+    $('busy').classList.remove('hidden');
+  }
+  function hideBusy() { $('busy').classList.add('hidden'); }
+
+  function clearReceipt() {
+    $('receiptResult').classList.add('hidden');
+    $('receiptThumb').removeAttribute('src');
+    $('photoBig').removeAttribute('src');
+    if (receiptUrl) URL.revokeObjectURL(receiptUrl);
+    receiptUrl = null;
+  }
+
+  $('receiptBtn').addEventListener('click', () => $('receiptFile').click());
+  $('receiptClear').addEventListener('click', clearReceipt);
+  $('receiptThumb').addEventListener('click', () => {
+    $('photoBig').src = receiptUrl;
+    $('photoView').classList.remove('hidden');
+  });
+  $('photoView').addEventListener('click', () => $('photoView').classList.add('hidden'));
+
+  $('receiptFile').addEventListener('change', async (ev) => {
+    const file = ev.target.files[0];
+    ev.target.value = '';
+    if (!file || ocrRunning) return;
+    ocrRunning = true;
+    clearReceipt();
+    receiptUrl = URL.createObjectURL(file);
+    const firstTime = !(await DB.getMeta('ocrReady'));
+    showBusy('読み取りの準備中…', firstTime ? '初めてのときだけ、準備に少し時間がかかります（電波のあるところで）' : '');
+    try {
+      const r = await Receipt.read(file, (m) => {
+        const label = OCR_STEP[m.status];
+        if (!label) return;
+        const pct = m.status === 'recognizing text' ? ` ${Math.round((m.progress || 0) * 100)}%` : '';
+        showBusy(label + pct, m.status === 'recognizing text' ? '10秒ほどかかります' : $('busySub').textContent);
+      });
+      await DB.setMeta('ocrReady', true);
+      hideBusy();
+      $('receiptThumb').src = receiptUrl;
+      $('receiptResult').classList.remove('hidden');
+      const parts = [];
+      if (r.amount) {
+        $('amount').value = r.amount.toLocaleString('ja-JP');
+        parts.push(`金額 ${yen(r.amount)}`);
+      }
+      if (r.date) {
+        $('date').value = r.date;
+        parts.push(`日付 ${dayLabel(r.date)}`);
+        if (r.date !== today()) $('moreBox').open = true;
+      }
+      updateMoreSummary();
+      let msg;
+      if (r.amount) {
+        msg = `読み取りました：${parts.join('・')}。写真と見くらべて、合っていればカテゴリを押してください。`;
+        if (r.how === 'paid-change') msg += '（「合計」が読めなかったので、お預り−お釣りで計算しました）';
+        if (r.how === 'subtotal') msg += '（「合計」が読めなかったので、小計を入れました）';
+      } else {
+        msg = '金額が読み取れませんでした。写真を押すと大きく見られるので、見ながら手で入れてください。';
+      }
+      $('receiptMsg').textContent = msg;
+      window.scrollTo(0, 0);
+    } catch (err) {
+      hideBusy();
+      console.error(err);
+      clearReceipt();
+      alert((err && err.message && /電波/.test(err.message)) ? err.message
+        : 'レシートを読み取れませんでした。\n初めてのときは、電波のあるところで、もう一度ためしてください。');
+    } finally {
+      ocrRunning = false;
+    }
   });
 
   function entryLi(e, showDate) {
@@ -497,7 +584,7 @@
     let reloading = false;
     // 新しい版に切り替わったら1回だけ読み直す(古いJSが残らないように)
     // ただし入力の途中なら、入力が消えないよう、アプリを閉じた(裏に回した)ときに読み直す
-    const busy = () => !!state.editing || !!$('amount').value || !!$('memo').value;
+    const busy = () => !!state.editing || !!$('amount').value || !!$('memo').value || ocrRunning || !!receiptUrl;
     const reloadNow = () => { if (reloading) return; reloading = true; location.reload(); };
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!hadController) { hadController = true; return; }

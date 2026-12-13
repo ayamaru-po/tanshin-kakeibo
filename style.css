@@ -233,3 +233,27 @@ main { padding: 14px 14px calc(var(--tab-h) + var(--safe-b) + 24px); max-width: 
   border: none; background: #fff; color: var(--main-dark); font-weight: 700;
   border-radius: 10px; padding: 0 14px; height: 44px; white-space: nowrap;
 }
+
+/* ---------- レシート読み取り ---------- */
+.receipt-btn { margin: 0 0 12px; border-color: var(--main); color: var(--main-dark); background: var(--main-soft); }
+.receipt-result {
+  display: flex; gap: 12px; align-items: flex-start;
+  background: var(--card); border: 2px solid var(--main); border-radius: 14px; padding: 10px; margin-bottom: 12px;
+}
+.receipt-result img { width: 88px; max-height: 150px; object-fit: cover; object-position: top; border-radius: 8px; border: 1px solid var(--line); flex: none; }
+.receipt-text { flex: 1; min-width: 0; }
+.receipt-text p { margin: 0 0 6px; font-size: 16px; }
+.link-btn { border: none; background: none; padding: 8px 0; color: var(--main-dark); text-decoration: underline; font-size: 15px; }
+
+.busy { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .45); display: flex; align-items: center; justify-content: center; }
+.busy-box { background: #fff; border-radius: 18px; padding: 24px 28px; text-align: center; width: min(320px, 86vw); }
+.busy-box p { margin: 10px 0 0; font-size: 18px; }
+.spinner {
+  width: 44px; height: 44px; margin: 0 auto; border-radius: 50%;
+  border: 5px solid var(--main-soft); border-top-color: var(--main); animation: spin 1s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.photo-view { position: fixed; inset: 0; z-index: 45; background: #000; overflow: auto; text-align: center; }
+.photo-view img { width: 100%; display: block; }
+.photo-view p { color: #ccc; font-size: 14px; margin: 10px 0 30px; }

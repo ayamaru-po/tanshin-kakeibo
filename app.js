@@ -12,6 +12,8 @@
     editing: null,       // 編集中の支出
     editCat: null,
     editPay: 'cash',
+    items: [],           // 記録画面: レシートから読んだ品目 [{name, amount}]
+    editItems: [],       // 編集シートの品目
   };
 
   // ---------- 小物 ----------
@@ -107,6 +109,74 @@
     state.catById = Object.fromEntries(state.cats.map((c) => [c.id, c]));
   }
 
+  // ---------- 品目リスト(レシートの中身) ----------
+  // items を画面に出し、品名・金額を押すと直せる、×で消せる、＋で足せる。変わったら onChange()
+  function renderItems(container, items, onChange, opts = {}) {
+    container.innerHTML = '';
+    if (!items.length && opts.hideWhenEmpty) return;
+    const head = document.createElement('div');
+    head.className = 'items-head';
+    head.innerHTML = items.length
+      ? `<div>品目（${items.length}）</div><span>押すと直せます</span>`
+      : '<div>品目</div>';
+    container.appendChild(head);
+    if (!items.length) {
+      const p = document.createElement('p');
+      p.className = 'items-empty';
+      p.textContent = 'なし（「米 5kg」のように足しておくと、あとで「さがす」で見つけられます）';
+      container.appendChild(p);
+    }
+    const ul = document.createElement('ul');
+    ul.className = 'items';
+    items.forEach((it, i) => {
+      const li = document.createElement('li');
+      li.innerHTML = `
+        <button type="button" class="it-name">${esc(it.name)}</button>
+        <button type="button" class="it-amt${it.amount < 0 ? ' minus' : ''}">${it.amount < 0 ? '−' : ''}${yen(Math.abs(it.amount))}</button>
+        <button type="button" class="it-del" aria-label="${esc(it.name)}を消す">×</button>`;
+      li.querySelector('.it-name').addEventListener('click', () => {
+        const v = prompt('品名', it.name);
+        if (v == null || !v.trim()) return;
+        it.name = v.trim();
+        onChange();
+      });
+      li.querySelector('.it-amt').addEventListener('click', () => {
+        const v = prompt('金額（値引きはマイナス、例: -50）', String(it.amount));
+        if (v == null) return;
+        const minus = /^\s*[-−ー▲]/.test(v);
+        const n = parseAmount(v);
+        if (!n) return;
+        it.amount = minus ? -n : n;
+        onChange();
+      });
+      li.querySelector('.it-del').addEventListener('click', () => {
+        items.splice(i, 1);
+        onChange();
+      });
+      ul.appendChild(li);
+    });
+    container.appendChild(ul);
+    const foot = document.createElement('div');
+    foot.className = 'items-foot';
+    const sum = items.reduce((t, x) => t + x.amount, 0);
+    foot.innerHTML = `<button type="button" class="link-btn">＋ 品目を足す</button><span>${items.length ? '品目の合計 ' + yen(sum) : ''}</span>`;
+    foot.querySelector('button').addEventListener('click', () => {
+      const name = (prompt('品名（例：米 5kg）') || '').trim();
+      if (!name) return;
+      const v = prompt(`「${name}」の金額`, '');
+      if (v == null) return;
+      const minus = /^\s*[-−ー▲]/.test(v);
+      const n = parseAmount(v);
+      items.push({ name, amount: minus ? -n : n });
+      onChange();
+    });
+    container.appendChild(foot);
+  }
+
+  function renderReceiptItems() {
+    renderItems($('receiptItems'), state.items, renderReceiptItems);
+  }
+
   // ---------- 記録画面 ----------
   function renderRecordForm() {
     renderCatButtons($('catGrid'), state.selectedCat, (id) => {
@@ -139,6 +209,7 @@
     const date = $('date').value || today();
     const rec = await DB.addExpense({
       date, amount, categoryId: state.selectedCat, payment: state.payment, memo: $('memo').value.trim(),
+      items: state.items.map((it) => ({ name: it.name, amount: it.amount })),
     });
     await DB.setMeta('lastPayment', state.payment);
     const catName = state.catById[rec.categoryId].name;
@@ -178,6 +249,8 @@
   function hideBusy() { $('busy').classList.add('hidden'); }
 
   function clearReceipt() {
+    state.items = [];
+    $('receiptItems').innerHTML = '';
     $('receiptResult').classList.add('hidden');
     $('receiptThumb').removeAttribute('src');
     $('photoBig').removeAttribute('src');
@@ -213,6 +286,8 @@
       hideBusy();
       $('receiptThumb').src = receiptUrl;
       $('receiptResult').classList.remove('hidden');
+      state.items = (r.items || []).map((it) => ({ name: it.name, amount: it.amount }));
+      renderReceiptItems();
       const parts = [];
       if (r.amount) {
         $('amount').value = r.amount.toLocaleString('ja-JP');
@@ -227,6 +302,7 @@
       let msg;
       if (r.amount) {
         msg = `読み取りました：${parts.join('・')}。写真と見くらべて、合っていればカテゴリを押してください。`;
+        if (state.items.length) msg += '下の品目も一緒に残ります。';
         if (r.how === 'paid-change') msg += '（「合計」が読めなかったので、お預り−お釣りで計算しました）';
         if (r.how === 'subtotal') msg += '（「合計」が読めなかったので、小計を入れました）';
       } else {
@@ -252,7 +328,7 @@
     li.innerHTML = `
       <div class="entry-main">
         <div class="entry-cat">${esc(cat ? cat.name : '（不明）')}</div>
-        <div class="entry-sub">${showDate ? esc(dayLabel(e.date)) + '・' : ''}${esc(FileOut.PAY_LABEL[e.payment] || '')}${e.memo ? '・' + esc(e.memo) : ''}</div>
+        <div class="entry-sub">${showDate ? esc(dayLabel(e.date)) + '・' : ''}${esc(FileOut.PAY_LABEL[e.payment] || '')}${e.items && e.items.length ? '・🧾' + e.items.length + '品' : ''}${e.memo ? '・' + esc(e.memo) : ''}</div>
       </div>
       <div class="entry-amt">${yen(e.amount)}</div>`;
     li.addEventListener('click', () => openEdit(e));
@@ -275,6 +351,72 @@
     const list = await DB.expensesInMonth(m);
     $('topMonth').textContent = `${Number(m.slice(5))}月`;
     $('topTotal').textContent = yen(list.reduce((s, e) => s + e.amount, 0));
+  }
+
+  // ---------- 品目・メモでさがす ----------
+  // ひらがな/カタカナ、全角/半角、大文字/小文字の違いは同じとみなす
+  function fold(str) {
+    return String(str).normalize('NFKC').toLowerCase()
+      .replace(/[\u3041-\u3096]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60))
+      .replace(/\s+/g, '');
+  }
+  function daysBetween(a, b) {
+    const [y1, m1, d1] = a.split('-').map(Number);
+    const [y2, m2, d2] = b.split('-').map(Number);
+    return Math.round((new Date(y2, m2 - 1, d2) - new Date(y1, m1 - 1, d1)) / 86400000);
+  }
+
+  let searchTimer = null;
+  $('itemSearch').addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(renderSearch, 200);
+  });
+  $('itemSearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
+
+  async function renderSearch() {
+    const q = fold($('itemSearch').value);
+    $('searchView').classList.toggle('hidden', !q);
+    $('monthView').classList.toggle('hidden', !!q);
+    if (!q) return;
+    const hits = []; // { e, name, amount }
+    for (const e of await DB.allExpenses()) {
+      const its = (e.items || []).filter((it) => fold(it.name).includes(q));
+      its.forEach((it) => hits.push({ e, name: it.name, amount: it.amount }));
+      if (!its.length && e.memo && fold(e.memo).includes(q)) hits.push({ e, name: e.memo, amount: e.amount });
+    }
+    hits.sort((a, b) => (a.e.date === b.e.date ? (a.e.createdAt < b.e.createdAt ? 1 : -1) : (a.e.date < b.e.date ? 1 : -1)));
+    const label = $('itemSearch').value.trim();
+    const sum = $('searchSum');
+    const ul = $('searchList');
+    ul.innerHTML = '';
+    if (!hits.length) {
+      sum.innerHTML = `「${esc(label)}」は見つかりませんでした。<p class="small muted">レシートの品目と、メモの中からさがします。</p>`;
+      return;
+    }
+    const total = hits.reduce((t, h) => t + h.amount, 0);
+    const dates = [...new Set(hits.map((h) => h.e.date))].sort();
+    const last = dates[dates.length - 1];
+    const ago = daysBetween(last, today());
+    let html = `<p>「${esc(label)}」 <strong>${dates.length}回</strong>・合計 <strong>${yen(total)}</strong></p>`;
+    html += `<p>前回：${esc(dayLabel(last))} ${dates.length && last.slice(0, 4) !== today().slice(0, 4) ? last.slice(0, 4) + '年' : ''}（${ago <= 0 ? '今日' : ago + '日前'}）</p>`;
+    if (dates.length >= 2) {
+      const avg = Math.round(daysBetween(dates[0], last) / (dates.length - 1));
+      html += `<p>だいたい <strong>${avg}日</strong>ごとに買っています</p>`;
+    }
+    sum.innerHTML = html;
+    for (const h of hits) {
+      const li = document.createElement('li');
+      li.className = 'entry';
+      const cat = state.catById[h.e.categoryId];
+      li.innerHTML = `
+        <div class="entry-main">
+          <div class="entry-cat">${esc(h.name)}</div>
+          <div class="entry-sub">${esc(h.e.date.slice(0, 4))}年${esc(dayLabel(h.e.date))}・${esc(cat ? cat.name : '')}</div>
+        </div>
+        <div class="entry-amt">${h.amount < 0 ? '−' : ''}${yen(Math.abs(h.amount))}</div>`;
+      li.addEventListener('click', () => openEdit(h.e));
+      ul.appendChild(li);
+    }
   }
 
   // ---------- 一覧画面 ----------
@@ -337,6 +479,8 @@
     $('editAmount').value = Math.round(e.amount).toLocaleString('ja-JP');
     $('editDate').value = e.date;
     $('editMemo').value = e.memo || '';
+    state.editItems = (e.items || []).map((it) => ({ ...it }));
+    renderEditItems();
     renderEditButtons();
     $('editSheet').classList.remove('hidden');
     document.body.classList.add('no-scroll');
@@ -344,6 +488,9 @@
   function renderEditButtons() {
     renderCatButtons($('editCatGrid'), state.editCat, (id) => { state.editCat = id; renderEditButtons(); }, state.editing.categoryId);
     renderPaySeg($('editPaySeg'), state.editPay, (v) => { state.editPay = v; renderEditButtons(); });
+  }
+  function renderEditItems() {
+    renderItems($('editItems'), state.editItems, renderEditItems);
   }
   function closeEdit() {
     $('editSheet').classList.add('hidden');
@@ -361,6 +508,7 @@
     e.payment = state.editPay;
     e.date = $('editDate').value || e.date;
     e.memo = $('editMemo').value.trim();
+    e.items = state.editItems.map((it) => ({ name: it.name, amount: it.amount }));
     await DB.updateExpense(e);
     closeEdit();
     toast('直しました');
@@ -543,7 +691,7 @@
     renderTopbar();
     renderRecent();
     renderBackupBanner();
-    if ($('screen-list').classList.contains('active')) renderList();
+    if ($('screen-list').classList.contains('active')) { renderList(); renderSearch(); }
     if ($('screen-send').classList.contains('active')) updateSendPreview();
   }
 

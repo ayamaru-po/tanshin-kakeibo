@@ -1,6 +1,6 @@
 // レシート読み取り(スマホの中だけで文字を読む。写真はどこにも送らない)
 //  - 文字読み取りは Tesseract.js(ocr/ フォルダに同梱。初回だけ数MBを読み込み、以後はオフラインでも動く)
-//  - 読み取った文字から「合計金額」と「日付」だけを拾う
+//  - 読み取った文字から「合計金額」「日付」「品目(品名と金額)」を拾う
 const Receipt = (() => {
   // ---------- 文字から合計・日付を拾う(画面に依存しない部分) ----------
 
@@ -11,7 +11,9 @@ const Receipt = (() => {
       // 数字のとなりの O は 0、数字にはさまれた l I | は 1(古いiPhoneでも動くよう後読みは使わない)
       .replace(/[OoＯ]/g, (c, i, s) => (/\d/.test(s[i - 1] || '') || /\d/.test(s[i + 1] || '') ? '0' : c))
       .replace(/[lI|]/g, (c, i, s) => (/\d/.test(s[i - 1] || '') && /\d/.test(s[i + 1] || '') ? '1' : c))
-      .replace(/\s+/g, '');
+      .replace(/\s+/g, '')
+      // 3けた区切りの読み間違い(「2.,580」「2,,580」「2 .580」など)を「2,580」に
+      .replace(/(\d)[.,、。]{1,3}(?=\d{3}(?!\d))/g, '$1,');
   }
 
   // 1行の中の金額らしい数字(カンマ区切り含む)を取り出す。点数・%・時刻・電話番号っぽいものは除く
@@ -97,6 +99,68 @@ const Receipt = (() => {
     return null;
   }
 
+  // ---------- 品目 ----------
+  const SKIP_LINE = /(TEL|電話|領収|登録番号|レジ|担当|No\.|〒|http|www|ポイント|残高|カード|クレジット|現金|お?預|釣|対象|消費税|内税|外税|税額)/;
+  const QTY_LINE = /([@×xX*]\s*¥?\d|単価?\d|\d+(個|コ|点)[@×xX*])/;
+  const DISCOUNT = /(値引|割引|引き|クーポン)/;
+  const LETTER = /[A-Za-z\u3040-\u30ff\u3400-\u9fff]/;
+
+  function cleanName(s) {
+    return s
+      .replace(/[¥]+$/, '')
+      .replace(/^[\d\-#*※]{4,}/, '')           // 先頭の商品コード
+      .replace(/[※*#軽外内税非]+$/, '')          // 軽減税率などの印
+      .replace(/^[※*#・.,:;\-]+|[・.,:;\-]+$/g, '')
+      .trim();
+  }
+
+  // 行の金額と、その金額が始まる位置(品名との切れ目)
+  function priceIn(line) {
+    const a = amountsIn(line);
+    if (!a.length) return null;
+    const withYen = a.filter((x) => x.yen);
+    const p = withYen.length ? withYen[withYen.length - 1] : a[a.length - 1];
+    let cut = p.idx;
+    while (cut > 0 && /[¥\s]/.test(line[cut - 1])) cut--;
+    return { n: p.n, cut };
+  }
+
+  function findItems(lines) {
+    // 品目は「小計」「合計」より上にある
+    let end = lines.findIndex((l) => /小計/.test(l) || (TOTAL_WORDS.test(l) && !/点数/.test(l)));
+    if (end < 0) end = lines.length;
+    const items = [];
+    let pendingName = null; // 金額が次の行(数量×単価の行)にある品名
+    for (let i = 0; i < end; i++) {
+      const line = lines[i];
+      if (SKIP_LINE.test(line)) { pendingName = null; continue; }
+      if (/\d{2,4}-\d{2,4}-\d{3,4}/.test(line)) continue;           // 電話番号
+      if (/\d{1,2}:\d{2}/.test(line) || /(20\d{2}|令和).{0,2}\d{1,2}.\d{1,2}/.test(line)) continue; // 日付・時刻
+      if (DISCOUNT.test(line)) {
+        const m = line.match(/(\d{1,3}(?:,\d{3})+|\d+)(?!.*\d)/);
+        if (m) items.push({ name: cleanName(line.slice(0, m.index).replace(/[-−▲△]+$/, '')) || '値引', amount: -Number(m[1].replace(/,/g, '')) });
+        pendingName = null;
+        continue;
+      }
+      const p = priceIn(line);
+      if (QTY_LINE.test(line)) {
+        // 「2個×単198 ¥396」: 前の行の品名と組み合わせる
+        if (p && pendingName) items.push({ name: pendingName, amount: p.n });
+        pendingName = null;
+        continue;
+      }
+      if (!p) {
+        const name = cleanName(line);
+        pendingName = LETTER.test(name) ? name : null;
+        continue;
+      }
+      const name = cleanName(line.slice(0, p.cut));
+      if (LETTER.test(name)) items.push({ name, amount: p.n });
+      pendingName = null;
+    }
+    return items.filter((it) => it.name && it.amount !== 0).slice(0, 60);
+  }
+
   function parse(rawText, today) {
     const lines = rawText.split(/\r?\n/).map(normalizeLine).filter(Boolean);
     const total = findTotal(lines);
@@ -104,6 +168,7 @@ const Receipt = (() => {
       amount: total ? total.amount : null,
       how: total ? total.how : null,
       date: findDate(lines, today),
+      items: findItems(lines),
       lines,
     };
   }

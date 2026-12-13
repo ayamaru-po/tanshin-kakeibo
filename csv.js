@@ -57,6 +57,11 @@ const FileOut = (() => {
       e.amount = Number(e.amount);
       e.memo = typeof e.memo === 'string' ? e.memo : '';
       if (!PAY_LABEL[e.payment]) e.payment = 'cash';
+      // レシートの品目(1.2.0から)。無い・壊れているものは空にする
+      e.items = Array.isArray(e.items)
+        ? e.items.filter((it) => it && typeof it.name === 'string' && Number.isFinite(Number(it.amount)))
+          .map((it) => ({ name: it.name, amount: Number(it.amount) }))
+        : [];
     }
     return d;
   }

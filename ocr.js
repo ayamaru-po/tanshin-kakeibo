@@ -56,23 +56,31 @@ const Receipt = (() => {
       if (n == null && lines[i + 1] && !NOT_TOTAL.test(lines[i + 1])) n = lineAmount(lines[i + 1]);
       if (n != null) candidates.push(n);
     });
-    if (candidates.length) return { amount: Math.max(...candidates), how: 'total' };
 
-    // 合計が読めないとき: お預り − お釣り
-    let paid = null; let change = null;
+    // 答え合わせ用: お預り − お釣り、小計、外税
+    let paid = null; let change = null; let sub = null; let outTax = null; let inTax = false;
     for (const line of lines) {
       if (/預/.test(line) && paid == null) paid = lineAmount(line);
       if (/釣/.test(line) && change == null) change = lineAmount(line);
+      if (/小計/.test(line) && sub == null) sub = lineAmount(line);
+      if (/(内税|含む|内消費税|\(内)/.test(line)) inTax = true;
+      else if (/外税/.test(line) && !/対象/.test(line) && outTax == null) outTax = lineAmount(line);
     }
-    if (paid != null && change != null && paid > change) return { amount: paid - change, how: 'paid-change' };
+    const pc = paid != null && change != null && paid > change ? paid - change : null;
 
-    // それも無理なら小計
-    for (const line of lines) {
-      if (/小計/.test(line)) {
-        const n = lineAmount(line);
-        if (n != null) return { amount: n, how: 'subtotal' };
+    if (candidates.length) {
+      const t = Math.max(...candidates);
+      // 合計の頭の数字が抜けて小さく読まれたときは、小計などで答え合わせする
+      if (sub != null && t < sub * 0.9) {
+        if (pc != null && pc >= sub * 0.9) return { amount: pc, how: 'paid-change' };
+        if (outTax != null && !inTax) return { amount: sub + outTax, how: 'subtotal-tax' };
+        return { amount: sub, how: 'subtotal' };
       }
+      if (pc != null && pc !== t && candidates.indexOf(pc) < 0 && sub === pc) return { amount: pc, how: 'paid-change' };
+      return { amount: t, how: 'total' };
     }
+    if (pc != null) return { amount: pc, how: 'paid-change' };
+    if (sub != null) return { amount: sub, how: 'subtotal' };
     return null;
   }
 
@@ -211,20 +219,32 @@ const Receipt = (() => {
   }
 
   // 写真を読み込み、向きを直し、ほどよい大きさの白黒寄りの画像にする
+  // <img> を先に使う: iPhone の Safari は <img> なら写真の向き(EXIF)を正しく反映する
   async function loadImage(file) {
+    const url = URL.createObjectURL(file);
     try {
-      return await createImageBitmap(file, { imageOrientation: 'from-image' });
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      if (img.naturalWidth) return img;
     } catch {
-      const url = URL.createObjectURL(file);
-      try {
-        const img = new Image();
-        img.src = url;
-        await img.decode();
-        return img;
-      } finally {
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-      }
+      // 下で createImageBitmap をためす
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
+    return createImageBitmap(file, { imageOrientation: 'from-image' });
+  }
+
+  // 画像を 90°/180°/270° 回したキャンバスにする(写真が横倒しのまま読まれたときのやり直し用)
+  function rotated(img, w0, h0, deg) {
+    const c = document.createElement('canvas');
+    const side = deg % 180 !== 0;
+    c.width = side ? h0 : w0; c.height = side ? w0 : h0;
+    const ctx = c.getContext('2d');
+    ctx.translate(c.width / 2, c.height / 2);
+    ctx.rotate((deg * Math.PI) / 180);
+    ctx.drawImage(img, -w0 / 2, -h0 / 2, w0, h0);
+    return c;
   }
 
   // 小さく縮めた画像で「白っぽい紙」の範囲を探す(机や床の上に置いて撮っても、レシートだけを切り出す)
@@ -296,9 +316,14 @@ const Receipt = (() => {
     return { x: X0, y: Y0, w: X1 - X0, h: Y1 - Y0, mask, mw: w, mh: h, k };
   }
 
-  async function prepare(file) {
-    const img = await loadImage(file);
-    const w0 = img.width; const h0 = img.height;
+  async function prepare(file, deg = 0) {
+    let img = await loadImage(file);
+    let w0 = img.naturalWidth || img.width; let h0 = img.naturalHeight || img.height;
+    if (deg) {
+      const r = rotated(img, w0, h0, deg);
+      if (img.close) img.close();
+      img = r; w0 = r.width; h0 = r.height;
+    }
     const box = findPaper(img, w0, h0) || { x: 0, y: 0, w: w0, h: h0 };
     // 文字が小さいままだと読めないので、切り出したレシートの幅を 1600px 前後にそろえる
     // (縮めすぎない・2倍以上は広げない・全体で約900万画素まで)
@@ -358,13 +383,92 @@ const Receipt = (() => {
     return c;
   }
 
+  // 数字だけを読む英語用の読み取り(日本語用は「¥11, 583」の細い 1 を落としやすい)。使うたびに作って閉じる
+  async function digitWorker() {
+    const base = new URL('ocr/', location.href).href;
+    const w = await Tesseract.createWorker('eng', 1, {
+      workerPath: base + 'worker.min.js',
+      corePath: base + 'core',
+      langPath: base + 'lang',
+      workerBlobURL: false,
+      logger: (m) => onProgress(m),
+    });
+    await w.setParameters({ tessedit_pageseg_mode: '11', tessedit_char_whitelist: '0123456789,-Y¥' });
+    return w;
+  }
+
+  function linesOf(data) {
+    const out = [];
+    for (const bl of data.blocks || []) for (const p of bl.paragraphs || []) for (const l of p.lines || []) out.push(l);
+    return out;
+  }
+
+  const DATE_LIKE = /(\d+年\d+月|\d+[/.]\d+[/.]\d+|\d+時\d+分|\d:\d\d|TEL|電話)/;
+
+  // 日本語で読んだ行の、右側の金額だけを数字専用で読んだ値に置きかえた文字にする
+  function mergeDigits(jLines, dWords, width) {
+    const best = new Map(); // 行 → 数字
+    for (const w of dWords) {
+      const txt = (w.text || '').replace(/[^\d,-]/g, '');
+      const neg = /^-/.test(txt);
+      const num = txt.replace(/[^\d]/g, '');
+      if (!num || num.length > 7) continue;
+      if (w.bbox.x1 < width * 0.7) continue; // 金額は右寄せ
+      let li = null; let ov = 0;
+      jLines.forEach((l) => {
+        const o = Math.min(l.bbox.y1, w.bbox.y1) - Math.max(l.bbox.y0, w.bbox.y0);
+        const h = Math.min(l.bbox.y1 - l.bbox.y0, w.bbox.y1 - w.bbox.y0);
+        if (o > h * 0.5 && o > ov) { ov = o; li = l; }
+      });
+      if (!li) continue;
+      const prev = best.get(li);
+      if (!prev || w.bbox.x1 > prev.bbox.x1) best.set(li, { bbox: w.bbox, value: (neg ? '-' : '') + num });
+    }
+    return jLines.map((l) => {
+      const d = best.get(l);
+      const raw = (l.text || '').trim();
+      if (!d || DATE_LIKE.test(raw.replace(/\s+/g, ''))) return raw;
+      const keep = (l.words || []).filter((w) => w.bbox.x1 < d.bbox.x0 + 4).map((w) => w.text).join(' ');
+      return `${keep} ${d.value.startsWith('-') ? '-¥' + d.value.slice(1) : '¥' + d.value}`;
+    }).join('\n');
+  }
+
   // 写真ファイル → { amount, date, how, text }
   async function read(file, progress) {
     onProgress = progress || (() => {});
-    const canvas = await prepare(file);
     const worker = await getWorker();
-    const { data } = await worker.recognize(canvas);
-    return { ...parse(data.text || ''), text: data.text || '' };
+    let best = null;
+    // まずそのまま読み、金額が見つからなければ向きを変えて読み直す
+    for (const deg of [0, 90, 270, 180]) {
+      const canvas = await prepare(file, deg);
+      const { data } = await worker.recognize(canvas, {}, { text: true, blocks: true });
+      const text = data.text || '';
+      const r = { ...parse(text), text, conf: data.confidence || 0, deg, canvas, lines: linesOf(data) };
+      if (!best || r.amount || r.conf > best.conf) best = r;
+      if (r.amount || r.conf >= 55) break; // 向きは合っている
+    }
+    // 金額は数字専用でもう一度読み、日本語の結果と組み合わせる
+    try {
+      const c = best.canvas;
+      const left = Math.round(c.width * 0.45);
+      const dw = await digitWorker();
+      try {
+        const { data } = await dw.recognize(c, { rectangle: { left, top: 0, width: c.width - left, height: c.height } }, { text: true, blocks: true });
+        const words = [];
+        for (const l of linesOf(data)) for (const w of l.words || []) words.push(w);
+        const merged = mergeDigits(best.lines, words, c.width);
+        const m = parse(merged);
+        if (m.amount) {
+          best = { ...best, amount: m.amount, how: m.how, items: m.items.length ? m.items : best.items, date: best.date || m.date, merged };
+        }
+      } finally {
+        dw.terminate();
+      }
+    } catch (e) {
+      console.warn('数字の読み直しに失敗', e);
+    }
+    delete best.canvas; delete best.lines;
+    return best;
   }
 
   return { parse, read, prepare };

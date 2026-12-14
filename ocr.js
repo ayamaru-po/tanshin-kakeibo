@@ -115,13 +115,15 @@ const Receipt = (() => {
   // ---------- 品目 ----------
   const SKIP_LINE = /(TEL|電話|領収|登録番号|レジ|担当|No\.|〒|http|www|ポイント|残高|カード|クレジット|現金|お?預|釣|対象|消費税|内税|外税|税額)/;
   const QTY_LINE = /([@×xX*]\s*¥?\d|単価?\d|\d+(個|コ|点)[@×xX*])/;
-  const DISCOUNT = /(値引|割引|引き|クーポン)/;
+  const DISCOUNT = /(値引|割引|引き|値下|クーポン)/;
   const LETTER = /[A-Za-z\u3040-\u30ff\u3400-\u9fff]/;
 
   function cleanName(s) {
     return s
       .replace(/[¥]+$/, '')
       .replace(/^[\d\-#*※]{4,}/, '')           // 先頭の商品コード
+      .replace(/^\d{3}(?=\D)/, '')               // 先頭の売り場番号(087 など)
+      .replace(/[_。、|!"'?]+/g, '')               // 読み取りのゴミ
       .replace(/[※*#軽外内税非]+$/, '')          // 軽減税率などの印
       .replace(/^[※*#・.,:;\-]+|[・.,:;\-]+$/g, '')
       .trim();
@@ -142,9 +144,15 @@ const Receipt = (() => {
     // 品目は「小計」「合計」より上にある
     let end = lines.findIndex((l) => /小計/.test(l) || (TOTAL_WORDS.test(l) && !/点数/.test(l)));
     if (end < 0) end = lines.length;
+    // 品目は日付・時刻の行より下にある(上はお店の案内文なので読まない)
+    let start = 0;
+    for (let i = 0; i < end; i++) {
+      if (/(20\d{2}|令和|R\d).{0,2}\d{1,2}.\d{1,2}/.test(lines[i]) || /\d{1,2}(:|時)\d{2}/.test(lines[i])) start = i + 1;
+    }
+    if (start >= end) start = 0;
     const items = [];
     let pendingName = null; // 金額が次の行(数量×単価の行)にある品名
-    for (let i = 0; i < end; i++) {
+    for (let i = start; i < end; i++) {
       const line = lines[i];
       if (SKIP_LINE.test(line)) { pendingName = null; continue; }
       if (/\d{2,4}-\d{2,4}-\d{3,4}/.test(line)) continue;           // 電話番号
@@ -171,7 +179,8 @@ const Receipt = (() => {
       if (LETTER.test(name)) items.push({ name, amount: p.n });
       pendingName = null;
     }
-    return items.filter((it) => it.name && it.amount !== 0).slice(0, 60);
+    // 1けたの金額は読み間違いが多い(レジ袋などは残す)
+    return items.filter((it) => it.name && it.amount !== 0 && (Math.abs(it.amount) >= 10 || /袋/.test(it.name))).slice(0, 60);
   }
 
   function parse(rawText, today) {

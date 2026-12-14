@@ -487,7 +487,23 @@ const Receipt = (() => {
     return best;
   }
 
-  return { parse, read, prepare };
+  // AI に送る用: レシートの部分だけを、色つきのまま、ほどよい大きさの JPEG にする
+  async function cropForAI(file) {
+    const img = await loadImage(file);
+    const w0 = img.naturalWidth || img.width; const h0 = img.naturalHeight || img.height;
+    const box = findPaper(img, w0, h0) || { x: 0, y: 0, w: w0, h: h0 };
+    const scale = Math.min(1, 3072 / Math.max(box.w, box.h), 1600 / box.w);
+    const w = Math.max(1, Math.round(box.w * scale)); const h = Math.max(1, Math.round(box.h * scale));
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const ctx = c.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, box.x, box.y, box.w, box.h, 0, 0, w, h);
+    if (img.close) img.close();
+    const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.88));
+    return { blob, info: `元 ${w0}x${h0} → ${w}x${h}${box.mask ? '' : '(全体)'}` };
+  }
+
+  return { parse, read, prepare, cropForAI };
 })();
 
 if (typeof module !== 'undefined') module.exports = Receipt;

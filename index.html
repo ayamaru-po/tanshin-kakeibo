@@ -139,6 +139,28 @@
         <input type="file" id="restoreFile" class="file-input" accept=".json,application/json">
       </div>
 
+      <h2 class="title">AIでレシートを読む</h2>
+      <div class="card ai-card">
+        <p id="aiStatus" class="ai-status">まだ設定していません</p>
+        <p class="hint small">Google の AI（Gemini）が、レシートの明細を1行ずつ読みます。無料の「APIキー」を一度だけ作って、ここに貼りつけてください。キーはこのスマホの中だけに保存されます。</p>
+        <details class="ai-howto">
+          <summary>APIキーの作り方</summary>
+          <ol>
+            <li>下のボタンで Google AI Studio を開き、Googleアカウントでログインします。</li>
+            <li>「APIキーを作成」（Create API key）を押します。</li>
+            <li>できたキー（AIza… で始まる長い文字）の横のコピーボタンを押します。</li>
+            <li>このアプリに戻って、下の欄に貼りつけ、「保存」を押します。</li>
+          </ol>
+          <a class="big-btn" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio を開く</a>
+          <p class="hint small">無料のまま使えます（お金の登録はしないでください）。無料の場合、送ったレシートの写真は Google のサービス改善に使われることがあります。</p>
+        </details>
+        <div class="field">
+          <input id="aiKey" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="APIキーを貼りつけ（AIza…）">
+        </div>
+        <button class="big-btn primary" id="aiSave" type="button">保存</button>
+        <button class="link-btn hidden" id="aiRemove" type="button">キーを消す（AIを使わない）</button>
+      </div>
+
       <h2 class="title">カテゴリ</h2>
       <p class="hint small">丸を押すと色が変わります。名前を押すと名前を変えられます。▲▼で並び替え。</p>
       <ul class="cat-edit" id="catEdit"></ul>
@@ -218,6 +240,7 @@
   <script src="db.js"></script>
   <script src="csv.js"></script>
   <script src="ocr.js"></script>
+  <script src="ai.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

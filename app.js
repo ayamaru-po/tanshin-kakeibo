@@ -399,16 +399,36 @@
     ocrRunning = true;
     clearReceipt();
     receiptUrl = URL.createObjectURL(file);
-    const firstTime = !(await DB.getMeta('ocrReady'));
-    showBusy('読み取りの準備中…', firstTime ? '初めてのときだけ、準備に少し時間がかかります（電波のあるところで）' : '');
+    const aiKey = await DB.getMeta('geminiKey');
+    let aiNote = '';
+    let aiDiag = '';
     try {
-      const r = await Receipt.read(file, (m) => {
-        const label = OCR_STEP[m.status];
-        if (!label) return;
-        const pct = m.status === 'recognizing text' ? ` ${Math.round((m.progress || 0) * 100)}%` : '';
-        showBusy(label + pct, m.status === 'recognizing text' ? '30秒ほどかかることがあります' : $('busySub').textContent);
-      });
-      await DB.setMeta('ocrReady', true);
+      let r = null;
+      // AI のキーがあれば、まず AI で明細ごと読む
+      if (aiKey && navigator.onLine !== false) {
+        showBusy('AIがレシートを読んでいます…', '10〜20秒ほどかかります');
+        try {
+          r = await AiReceipt.read(file, aiKey, await DB.getMeta('geminiModels'), (list) => DB.setMeta('geminiModels', list));
+        } catch (e) {
+          console.warn(e);
+          aiDiag = (e && e.diag) || '';
+          aiNote = `${(e && e.message) || 'AIで読めませんでした。'}かわりにスマホの中で読みました（明細は不正確です）。`;
+        }
+      } else if (aiKey) {
+        aiNote = '電波が無いので、スマホの中で読みました（明細は不正確です）。';
+      }
+      if (!r) {
+        const firstTime = !(await DB.getMeta('ocrReady'));
+        showBusy('読み取りの準備中…', firstTime ? '初めてのときだけ、準備に少し時間がかかります（電波のあるところで）' : '');
+        r = await Receipt.read(file, (m) => {
+          const label = OCR_STEP[m.status];
+          if (!label) return;
+          const pct = m.status === 'recognizing text' ? ` ${Math.round((m.progress || 0) * 100)}%` : '';
+          showBusy(label + pct, m.status === 'recognizing text' ? '30秒ほどかかることがあります' : $('busySub').textContent);
+        });
+        await DB.setMeta('ocrReady', true);
+        if (aiDiag) r.diag = `${aiDiag}\n${r.diag || ''}`;
+      }
       hideBusy();
       $('receiptThumb').src = receiptUrl;
       $('receiptResult').classList.remove('hidden');
@@ -427,14 +447,20 @@
       }
       updateMoreSummary();
       let msg;
+      if (r.store && !$('memo').value) { $('memo').value = r.store; updateMoreSummary(); }
       if (r.amount) {
-        msg = `読み取りました：${parts.join('・')}。写真と見くらべて、合っていればカテゴリを押してください。`;
+        msg = `読み取りました${r.how === 'ai' ? '（AI）' : ''}：${parts.join('・')}。写真と見くらべて、合っていればカテゴリを押してください。`;
         if (state.items.length) msg += '下の品目も一緒に残ります。';
+        if (r.how === 'ai' && state.items.length) {
+          const sum = state.items.reduce((a, it) => a + it.amount, 0);
+          if (sum !== r.amount) msg += `（品目を足すと ${yen(sum)} で、合計と ${yen(Math.abs(r.amount - sum))} ちがいます。税や読み落としがないか写真で確かめてください）`;
+        }
         if (r.how === 'paid-change') msg += '（「合計」が読めなかったので、お預り−お釣りで計算しました）';
         if (r.how === 'subtotal') msg += '（「合計」が読めなかったので、小計を入れました）';
       } else {
         msg = '金額が読み取れませんでした。写真を押すと大きく見られるので、見ながら手で入れてください。';
       }
+      if (aiNote) msg = aiNote + msg;
       $('receiptMsg').textContent = msg;
       $('receiptDiag').textContent = `版 ${await appVersion()}\n${r.diag || ''}`;
       window.scrollTo(0, 0);
@@ -779,8 +805,44 @@
   });
 
   // ---------- 設定画面 ----------
+  async function renderAi() {
+    const key = await DB.getMeta('geminiKey');
+    $('aiStatus').textContent = key ? 'AIで読む：オン（キー保存済み）' : 'AIで読む：オフ（まだ設定していません）';
+    $('aiStatus').classList.toggle('on', !!key);
+    $('aiKey').value = '';
+    $('aiKey').placeholder = key ? `保存済み（…${key.slice(-4)}）。変えるときだけ貼りつけ` : 'APIキーを貼りつけ（AIza…）';
+    $('aiRemove').classList.toggle('hidden', !key);
+  }
+
+  $('aiSave').addEventListener('click', async () => {
+    const key = $('aiKey').value.replace(/\s+/g, '');
+    if (!key) { toast('APIキーを貼りつけてください'); return; }
+    if (!/^AIza[\w-]{20,}$/.test(key)) {
+      if (!confirm('APIキーは「AIza」で始まる長い文字のはずです。このまま試しますか？')) return;
+    }
+    showBusy('キーを確かめています…', '');
+    try {
+      const models = await AiReceipt.check(key);
+      await DB.setMeta('geminiKey', key);
+      await DB.setMeta('geminiModels', models);
+      hideBusy();
+      toast('保存しました。これからはAIでレシートを読みます');
+    } catch (e) {
+      hideBusy();
+      alert(`保存できませんでした。\n${(e && e.message) || ''}\n\nキーをもう一度コピーして貼りつけてください。電波のあるところで試してください。`);
+    }
+    renderAi();
+  });
+  $('aiRemove').addEventListener('click', async () => {
+    if (!confirm('AIのキーを消しますか？（スマホの中で読む方式に戻ります）')) return;
+    await DB.setMeta('geminiKey', '');
+    await DB.setMeta('geminiModels', []);
+    renderAi();
+  });
+
   async function renderSettings() {
     showVersion();
+    renderAi();
     const last = await DB.getMeta('lastBackupAt');
     $('lastBackup').textContent = last ? dayLabel(ymd(new Date(last))) + ` ${new Date(last).getFullYear()}年` : 'まだしていません';
     renderCatEdit();

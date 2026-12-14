@@ -405,3 +405,11 @@ main {
 .receipt-diag { margin-top: 10px; font-size: 12px; color: var(--muted); }
 .receipt-diag summary { cursor: pointer; padding: 6px 0; }
 .receipt-diag pre { white-space: pre-wrap; word-break: break-all; font-size: 11px; line-height: 1.5; background: #f6f2ea; border-radius: 10px; padding: 8px; margin: 4px 0 0; user-select: text; -webkit-user-select: text; }
+
+.ai-status { font-weight: 700; margin: 2px 0 6px; }
+.ai-status.on { color: var(--main); }
+.ai-howto { margin: 4px 0 12px; }
+.ai-howto summary { cursor: pointer; color: var(--main); font-weight: 700; padding: 6px 0; }
+.ai-howto ol { padding-left: 1.4em; margin: 6px 0 10px; line-height: 1.7; }
+.ai-card .field input { font-size: 16px; }
+a.big-btn { color: var(--main-dark); text-decoration: none; }

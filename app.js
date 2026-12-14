@@ -406,7 +406,7 @@
         const label = OCR_STEP[m.status];
         if (!label) return;
         const pct = m.status === 'recognizing text' ? ` ${Math.round((m.progress || 0) * 100)}%` : '';
-        showBusy(label + pct, m.status === 'recognizing text' ? '10秒ほどかかります' : $('busySub').textContent);
+        showBusy(label + pct, m.status === 'recognizing text' ? '30秒ほどかかることがあります' : $('busySub').textContent);
       });
       await DB.setMeta('ocrReady', true);
       hideBusy();

@@ -8,9 +8,14 @@ const Receipt = (() => {
   function normalizeLine(line) {
     return line.normalize('NFKC')
       .replace(/[\\]/g, '¥')                 // ¥ が \ と読まれることがある
+      // 行の最後の「v238」「yi28」「W1,980」のように、¥ が英字に読まれた金額を直す
+      .replace(/(^|\s)[vVyYwW¥]\s?([\dIilLoO|][\d,.IilLoO|]*)\s*$/, (m, sp, num) =>
+        (/\d/.test(num) ? sp + '¥' + num.replace(/[IilL|]/g, '1').replace(/[oO]/g, '0') : m))
       // 数字のとなりの O は 0、数字にはさまれた l I | は 1(古いiPhoneでも動くよう後読みは使わない)
       .replace(/[OoＯ]/g, (c, i, s) => (/\d/.test(s[i - 1] || '') || /\d/.test(s[i + 1] || '') ? '0' : c))
       .replace(/[lI|]/g, (c, i, s) => (/\d/.test(s[i - 1] || '') && /\d/.test(s[i + 1] || '') ? '1' : c))
+      // 「!2日」「1!月」のように 1 が ! と読まれたもの
+      .replace(/[!！]/g, (c, i, s) => (/\d/.test(s[i - 1] || '') || /\d/.test(s[i + 1] || '') ? '1' : c))
       .replace(/\s+/g, '')
       // 3けた区切りの読み間違い(「2.,580」「2,,580」「2 .580」など)を「2,580」に
       .replace(/(\d)[.,、。]{1,3}(?=\d{3}(?!\d))/g, '$1,');
@@ -222,34 +227,132 @@ const Receipt = (() => {
     }
   }
 
+  // 小さく縮めた画像で「白っぽい紙」の範囲を探す(机や床の上に置いて撮っても、レシートだけを切り出す)
+  function findPaper(img, w0, h0) {
+    const k = Math.min(1, 360 / Math.max(w0, h0));
+    const w = Math.max(1, Math.round(w0 * k)); const h = Math.max(1, Math.round(h0 * k));
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, w, h);
+    const px = ctx.getImageData(0, 0, w, h).data;
+    // 紙らしさ = 明るさ − 色の濃さ(木目や机は色がついている)
+    const v = new Uint8Array(w * h); const hist = new Uint32Array(256);
+    for (let i = 0, j = 0; j < v.length; i += 4, j++) {
+      const r = px[i]; const g = px[i + 1]; const bl = px[i + 2];
+      const mx = Math.max(r, g, bl); const mn = Math.min(r, g, bl);
+      const x = Math.max(0, Math.min(255, (r + g + bl) / 3 - (mx - mn) * 1.5)) | 0;
+      v[j] = x; hist[x]++;
+    }
+    // 大津の方法で紙と背景の境目を決める
+    let sum = 0; for (let t = 0; t < 256; t++) sum += t * hist[t];
+    let sumB = 0; let wB = 0; let best = 0; let th = 128;
+    for (let t = 0; t < 256; t++) {
+      wB += hist[t]; if (!wB) continue;
+      const wF = v.length - wB; if (!wF) break;
+      sumB += t * hist[t];
+      const d = sumB / wB - (sum - sumB) / wF;
+      const between = wB * wF * d * d;
+      if (between > best) { best = between; th = t; }
+    }
+    // 明るい部分のうち、いちばん大きなかたまりの外枠
+    const seen = new Uint8Array(w * h); const stack = [];
+    let bestBox = null; let bestN = 0;
+    for (let s0 = 0; s0 < v.length; s0++) {
+      if (seen[s0] || v[s0] <= th) continue;
+      let n = 0; let x0 = w; let y0 = h; let x1 = 0; let y1 = 0;
+      stack.push(s0); seen[s0] = 1;
+      while (stack.length) {
+        const q = stack.pop(); const x = q % w; const y = (q / w) | 0; n++;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        const nb = [q - 1, q + 1, q - w, q + w];
+        for (let m = 0; m < 4; m++) {
+          const z = nb[m];
+          if (z < 0 || z >= v.length || seen[z] || v[z] <= th) continue;
+          if ((m === 0 && x === 0) || (m === 1 && x === w - 1)) continue;
+          seen[z] = 1; stack.push(z);
+        }
+      }
+      if (n > bestN) { bestN = n; bestBox = [x0, y0, x1, y1]; }
+    }
+    if (!bestBox) return null;
+    const [x0, y0, x1, y1] = bestBox;
+    const boxArea = (x1 - x0 + 1) * (y1 - y0 + 1);
+    // 小さすぎる・ほぼ全面(背景も白い)のときは切り出さない
+    if (bestN < w * h * 0.04 || boxArea > w * h * 0.85) return null;
+    const mx = (x1 - x0 + 1) * 0.04 + 2; const my = (y1 - y0 + 1) * 0.02 + 2;
+    const X0 = Math.max(0, (x0 - mx) / k); const Y0 = Math.max(0, (y0 - my) / k);
+    const X1 = Math.min(w0, (x1 + 1 + mx) / k); const Y1 = Math.min(h0, (y1 + 1 + my) / k);
+    // 紙のかたまりを1マス広げた印(切り出した中の、紙の外側を白く塗るため)
+    const mask = new Uint8Array(w * h);
+    for (let q = 0; q < v.length; q++) {
+      if (!seen[q] || v[q] <= th) continue;
+      const x = q % w; const y = (q / w) | 0;
+      if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx; const yy = y + dy;
+        if (xx >= 0 && xx < w && yy >= 0 && yy < h) mask[yy * w + xx] = 1;
+      }
+    }
+    return { x: X0, y: Y0, w: X1 - X0, h: Y1 - Y0, mask, mw: w, mh: h, k };
+  }
+
   async function prepare(file) {
     const img = await loadImage(file);
     const w0 = img.width; const h0 = img.height;
-    // 横幅 1400px 程度が速さと精度のつり合いがよい(縦長レシートは高さも制限)
-    const scale = Math.min(1, 1400 / w0, 4000 / h0);
-    const w = Math.round(w0 * scale); const h = Math.round(h0 * scale);
+    const box = findPaper(img, w0, h0) || { x: 0, y: 0, w: w0, h: h0 };
+    // 文字が小さいままだと読めないので、切り出したレシートの幅を 1600px 前後にそろえる
+    // (縮めすぎない・2倍以上は広げない・全体で約900万画素まで)
+    let scale = Math.min(2, 1600 / box.w);
+    scale = Math.min(scale, Math.sqrt(9e6 / (box.w * box.h)), 10000 / box.h);
+    const w = Math.max(1, Math.round(box.w * scale)); const h = Math.max(1, Math.round(box.h * scale));
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
     const ctx = c.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(img, 0, 0, w, h);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, box.x, box.y, box.w, box.h, 0, 0, w, h);
     if (img.close) img.close();
-    // 白黒にして、うすい感熱紙の文字が濃くなるようにコントラストを広げる
     const data = ctx.getImageData(0, 0, w, h);
     const px = data.data;
-    const hist = new Uint32Array(256);
-    for (let i = 0; i < px.length; i += 4) {
-      const g = (px[i] * 299 + px[i + 1] * 587 + px[i + 2] * 114) / 1000 | 0;
-      px[i] = g; hist[g]++;
+    const n = w * h;
+    const g = new Float32Array(n);
+    for (let i = 0, j = 0; j < n; i += 4, j++) g[j] = (px[i] * 299 + px[i + 1] * 587 + px[i + 2] * 114) / 1000;
+    // 影やムラを消す: まわりの平均の明るさで割って、紙の白さをそろえる
+    const W1 = w + 1; const sat = new Float64Array(W1 * (h + 1));
+    for (let y = 0; y < h; y++) {
+      let row = 0;
+      for (let x = 0; x < w; x++) { row += g[y * w + x]; sat[(y + 1) * W1 + x + 1] = sat[y * W1 + x + 1] + row; }
     }
-    const total = w * h;
+    const r = Math.max(8, Math.round(w / 24));
+    const out = new Uint8ClampedArray(n); const hist = new Uint32Array(256);
+    for (let y = 0; y < h; y++) {
+      const ya = Math.max(0, y - r); const yb = Math.min(h, y + r + 1);
+      for (let x = 0; x < w; x++) {
+        const xa = Math.max(0, x - r); const xb = Math.min(w, x + r + 1);
+        const s2 = sat[yb * W1 + xb] - sat[ya * W1 + xb] - sat[yb * W1 + xa] + sat[ya * W1 + xa];
+        const mean = s2 / ((yb - ya) * (xb - xa)) + 1;
+        const t = Math.min(255, (g[y * w + x] / mean) * 235) | 0;
+        out[y * w + x] = t; hist[t]++;
+      }
+    }
+    // うすい感熱紙の文字が濃くなるようにコントラストを広げる
     let lo = 0; let hi = 255; let acc = 0;
-    while (lo < 255 && (acc += hist[lo]) < total * 0.01) lo++;
+    while (lo < 255 && (acc += hist[lo]) < n * 0.005) lo++;
     acc = 0;
-    while (hi > 0 && (acc += hist[hi]) < total * 0.05) hi--;
+    while (hi > 0 && (acc += hist[hi]) < n * 0.2) hi--;
     const range = Math.max(1, hi - lo);
-    for (let i = 0; i < px.length; i += 4) {
-      const v = Math.max(0, Math.min(255, ((px[i] - lo) * 255) / range));
+    for (let i = 0, j = 0; j < n; i += 4, j++) {
+      const v = Math.max(0, Math.min(255, ((out[j] - lo) * 255) / range));
       px[i] = px[i + 1] = px[i + 2] = v;
+    }
+    if (box.mask) {
+      // 紙の外(机・床)は白にして、木目などを文字とまちがえないようにする
+      for (let y = 0; y < h; y++) {
+        const my = Math.min(box.mh - 1, ((box.y + y / scale) * box.k) | 0);
+        for (let x = 0; x < w; x++) {
+          const mx = Math.min(box.mw - 1, ((box.x + x / scale) * box.k) | 0);
+          if (!box.mask[my * box.mw + mx]) { const i = (y * w + x) * 4; px[i] = px[i + 1] = px[i + 2] = 255; }
+        }
+      }
     }
     ctx.putImageData(data, 0, 0);
     return c;
@@ -264,7 +367,7 @@ const Receipt = (() => {
     return { ...parse(data.text || ''), text: data.text || '' };
   }
 
-  return { parse, read };
+  return { parse, read, prepare };
 })();
 
 if (typeof module !== 'undefined') module.exports = Receipt;

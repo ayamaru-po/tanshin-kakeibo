@@ -786,12 +786,28 @@
     renderCatEdit();
   }
 
+  // 版番号。ふだんは保存済みのキャッシュ名(tanshin-v番号)から読み、無ければ sw.js を直接見にいく
   async function appVersion() {
+    const notes = [];
+    let v = '';
     try {
-      const keys = await Promise.race([caches.keys(), new Promise((res) => setTimeout(() => res([]), 3000))]);
-      const k = keys.filter((x) => x.startsWith('tanshin-v')).sort().pop();
-      return k ? k.replace('tanshin-v', '') : '?';
-    } catch { return '?'; }
+      const keys = await Promise.race([caches.keys(), new Promise((res) => setTimeout(() => res(null), 3000))]);
+      if (keys == null) notes.push('保存の確認に時間切れ');
+      const k = (keys || []).filter((x) => x.startsWith('tanshin-v')).sort().pop();
+      if (k) v = k.replace('tanshin-v', '');
+    } catch (e) { notes.push('保存が使えない'); }
+    if (!v) {
+      try {
+        const t = await (await fetch('sw.js', { cache: 'no-store' })).text();
+        const m = t.match(/VERSION = '([\d.]+)'/);
+        if (m) v = m[1];
+        notes.push('オフライン準備なし');
+      } catch { /* 電波なし */ }
+    }
+    if (!('serviceWorker' in navigator)) notes.push('SW非対応');
+    else if (!navigator.serviceWorker.controller) notes.push('SW未動作');
+    if (window.navigator.standalone === false) notes.push('Safariで表示中');
+    return (v || '?') + (notes.length ? `（${notes.join('・')}）` : '');
   }
 
   // 版番号: Service Worker のキャッシュ名(tanshin-v番号)から読む。版番号は sw.js の1か所だけで管理。
@@ -799,17 +815,9 @@
   async function showVersion() {
     const el = $('versionLabel');
     if (!el.textContent) el.textContent = 'アプリの版：確認中…';
-    let v = '';
-    try {
-      const keys = await Promise.race([
-        caches.keys(),
-        new Promise((resolve) => setTimeout(() => resolve([]), 3000)),
-      ]);
-      const k = keys.filter((x) => x.startsWith('tanshin-v')).sort().pop();
-      if (k) v = k.replace('tanshin-v', '');
-    } catch { /* caches が使えない環境 */ }
-    el.textContent = v ? `アプリの版：${v}` : 'アプリの版：（わかりませんでした）';
+    el.textContent = `アプリの版：${await appVersion()}`;
   }
+
 
   function renderCatEdit() {
     const ul = $('catEdit');

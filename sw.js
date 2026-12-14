@@ -5,7 +5,7 @@
 //   sw.js の中身が1文字でも変わると、スマホが「新しい版がある」と気づき、
 //   新しいファイル一式を取り直して、古い版のキャッシュを丸ごと消します。
 //   アプリの設定画面の一番下に、いま動いている版番号が出ます。
-const VERSION = '1.5.0';
+const VERSION = '1.5.1';
 const CACHE = 'tanshin-v' + VERSION;
 // レシート読み取りの部品(ocr/ フォルダ、数MB)は別の箱にしまう。
 // アプリを更新しても毎回ダウンロードし直さないよう、VERSION とは別の番号にしている。
@@ -52,6 +52,11 @@ self.addEventListener('activate', (event) => {
       .map((k) => caches.delete(k)));
     await self.clients.claim();
   })());
+});
+
+// 画面から「いまの版は？」と聞かれたら答える(古い画面のまま残っていないか確かめるため)
+self.addEventListener('message', (event) => {
+  if (event.data === 'version' && event.ports && event.ports[0]) event.ports[0].postMessage(VERSION);
 });
 
 // 覚えているファイルはそれを出す(オフラインでも即表示)。無ければネットへ。

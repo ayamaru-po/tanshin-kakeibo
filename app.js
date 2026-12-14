@@ -877,7 +877,9 @@
   async function showVersion() {
     const el = $('versionLabel');
     if (!el.textContent) el.textContent = 'アプリの版：確認中…';
-    el.textContent = `アプリの版：${await appVersion()}`;
+    const live = await appVersion();
+    const pv = window.__pageVersion;
+    el.textContent = pv && !live.startsWith(pv) ? `アプリの版：${pv}（新しい版 ${live} あり・開き直してください）` : `アプリの版：${live}`;
   }
 
 
@@ -1064,20 +1066,43 @@
     let hadController = !!navigator.serviceWorker.controller;
     let reloading = false;
     // 新しい版に切り替わったら1回だけ読み直す(古いJSが残らないように)
-    // ただし入力の途中なら、入力が消えないよう、アプリを閉じた(裏に回した)ときに読み直す
+    // 入力の途中なら消えないよう、すぐには読み直さず「新しい版にする」ボタンを出す
     const busy = () => !!state.editing || !!$('amount').value || !!$('memo').value || ocrRunning || !!receiptUrl;
     const reloadNow = () => { if (reloading) return; reloading = true; location.reload(); };
+    const offerUpdate = () => {
+      if (!busy()) { reloadNow(); return; }
+      $('updateBar').classList.remove('hidden');
+    };
+    $('updateBtn').addEventListener('click', reloadNow);
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!hadController) { hadController = true; return; }
-      if (!busy()) { reloadNow(); return; }
-      document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'hidden') reloadNow();
-      });
+      offerUpdate();
     });
+    // いま動いている Service Worker の版を聞く(古い版の SW は答えないので null)
+    const askVersion = (sw) => new Promise((resolve) => {
+      if (!sw) { resolve(null); return; }
+      const ch = new MessageChannel();
+      const t = setTimeout(() => resolve(null), 1500);
+      ch.port1.onmessage = (e) => { clearTimeout(t); resolve(e.data); };
+      try { sw.postMessage('version', [ch.port2]); } catch { clearTimeout(t); resolve(null); }
+    });
+    // この画面を読みこんだときの版
+    const pageVersion = askVersion(navigator.serviceWorker.controller);
+    pageVersion.then((v) => { if (v) window.__pageVersion = v; });
+    // 動いている SW の版と、この画面の版がちがえば、古い画面が残っている
+    const checkStale = async (reg) => {
+      if (!hadController) return; // はじめて開いたときは比べない
+      const pv = await pageVersion;
+      const sw = reg.active || navigator.serviceWorker.controller;
+      const av = await askVersion(sw);
+      if (av && av !== pv) offerUpdate();
+    };
     navigator.serviceWorker.register('sw.js').then((reg) => {
+      checkStale(reg);
       // アプリを開き直すたびに新しい版が無いか確認
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') reg.update().catch(() => {});
+        if (document.visibilityState !== 'visible') return;
+        reg.update().catch(() => {}).then(() => setTimeout(() => checkStale(reg), 1500));
       });
     }).catch(() => {});
   }

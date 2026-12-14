@@ -380,6 +380,7 @@ const Receipt = (() => {
       }
     }
     ctx.putImageData(data, 0, 0);
+    c.info = `元 ${w0}x${h0} → 切り出し ${Math.round(box.w)}x${Math.round(box.h)}${box.mask ? '' : '(全体)'} → ${w}x${h}`;
     return c;
   }
 
@@ -436,6 +437,8 @@ const Receipt = (() => {
   // 写真ファイル → { amount, date, how, text }
   async function read(file, progress) {
     onProgress = progress || (() => {});
+    const diag = [`写真 ${file.type || '?'} ${Math.round((file.size || 0) / 1024)}KB`];
+    const pick = (t) => t.split('\n').filter((l) => /計|対象|預|釣/.test(l)).map((l) => l.replace(/\s+/g, '')).slice(0, 4).join(' / ');
     const worker = await getWorker();
     let best = null;
     // まずそのまま読み、金額が見つからなければ向きを変えて読み直す
@@ -444,6 +447,7 @@ const Receipt = (() => {
       const { data } = await worker.recognize(canvas, {}, { text: true, blocks: true });
       const text = data.text || '';
       const r = { ...parse(text), text, conf: data.confidence || 0, deg, canvas, lines: linesOf(data) };
+      diag.push(`[${deg}°] ${canvas.info} 確信度${Math.round(r.conf)} 金額${r.amount}(${r.how}) 行${r.lines.length} | ${pick(text)}`);
       if (!best || r.amount || r.conf > best.conf) best = r;
       if (r.amount || r.conf >= 55) break; // 向きは合っている
     }
@@ -458,6 +462,7 @@ const Receipt = (() => {
         for (const l of linesOf(data)) for (const w of l.words || []) words.push(w);
         const merged = mergeDigits(best.lines, words, c.width);
         const m = parse(merged);
+        diag.push(`[数字] 単語${words.length} 金額${m.amount}(${m.how}) | ${pick(merged)}`);
         if (m.amount) {
           best = { ...best, amount: m.amount, how: m.how, items: m.items.length ? m.items : best.items, date: best.date || m.date, merged };
         }
@@ -465,9 +470,11 @@ const Receipt = (() => {
         dw.terminate();
       }
     } catch (e) {
+      diag.push(`[数字] 失敗: ${(e && (e.message || e)) || '?'}`);
       console.warn('数字の読み直しに失敗', e);
     }
     delete best.canvas; delete best.lines;
+    best.diag = diag.join('\n');
     return best;
   }
 

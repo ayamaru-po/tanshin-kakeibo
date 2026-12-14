@@ -436,13 +436,15 @@
         msg = '金額が読み取れませんでした。写真を押すと大きく見られるので、見ながら手で入れてください。';
       }
       $('receiptMsg').textContent = msg;
+      $('receiptDiag').textContent = `版 ${await appVersion()}\n${r.diag || ''}`;
       window.scrollTo(0, 0);
     } catch (err) {
       hideBusy();
       console.error(err);
       clearReceipt();
-      alert((err && err.message && /電波/.test(err.message)) ? err.message
-        : 'レシートを読み取れませんでした。\n初めてのときは、電波のあるところで、もう一度ためしてください。');
+      alert(((err && err.message && /電波/.test(err.message)) ? err.message
+        : 'レシートを読み取れませんでした。\n初めてのときは、電波のあるところで、もう一度ためしてください。')
+        + `\n\n（記録: 版 ${await appVersion()} / ${(err && (err.message || err)) || '?'}）`);
     } finally {
       ocrRunning = false;
     }
@@ -782,6 +784,14 @@
     const last = await DB.getMeta('lastBackupAt');
     $('lastBackup').textContent = last ? dayLabel(ymd(new Date(last))) + ` ${new Date(last).getFullYear()}年` : 'まだしていません';
     renderCatEdit();
+  }
+
+  async function appVersion() {
+    try {
+      const keys = await Promise.race([caches.keys(), new Promise((res) => setTimeout(() => res([]), 3000))]);
+      const k = keys.filter((x) => x.startsWith('tanshin-v')).sort().pop();
+      return k ? k.replace('tanshin-v', '') : '?';
+    } catch { return '?'; }
   }
 
   // 版番号: Service Worker のキャッシュ名(tanshin-v番号)から読む。版番号は sw.js の1か所だけで管理。

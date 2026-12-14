@@ -401,3 +401,7 @@ main {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+.receipt-diag { margin-top: 10px; font-size: 12px; color: var(--muted); }
+.receipt-diag summary { cursor: pointer; padding: 6px 0; }
+.receipt-diag pre { white-space: pre-wrap; word-break: break-all; font-size: 11px; line-height: 1.5; background: #f6f2ea; border-radius: 10px; padding: 8px; margin: 4px 0 0; user-select: text; -webkit-user-select: text; }

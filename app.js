@@ -369,7 +369,29 @@
   });
   $('photoView').addEventListener('click', () => $('photoView').classList.add('hidden'));
 
+  // iPhone のホーム画面アプリは、カメラで撮って戻ると画面が読み直されて写真が消えることがある。
+  // 写真を選びに行く前に印を残し、読み直された直後なら案内を出す。
+  const PICK_KEY = 'tk-receipt-picking';
+  $('receiptBtn').addEventListener('click', () => {
+    try { localStorage.setItem(PICK_KEY, String(Date.now())); } catch {}
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      setTimeout(() => { try { localStorage.removeItem(PICK_KEY); } catch {} }, 3000);
+    }
+  });
+  (() => {
+    let t = 0;
+    try { t = Number(localStorage.getItem(PICK_KEY)) || 0; localStorage.removeItem(PICK_KEY); } catch {}
+    if (t && Date.now() - t < 10 * 60 * 1000) {
+      setTimeout(() => alert('写真を受け取る前に、画面が最初から読み直されてしまいました。\n\n'
+        + 'iPhone では、ここから「写真を撮る」を使うとこうなることがあります。\n'
+        + '先にふつうのカメラでレシートを撮っておき、「レシートを読む」→「写真ライブラリ」から選んでください。'), 600);
+    }
+  })();
+
   $('receiptFile').addEventListener('change', async (ev) => {
+    try { localStorage.removeItem(PICK_KEY); } catch {}
     const file = ev.target.files[0];
     ev.target.value = '';
     if (!file) return;

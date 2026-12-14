@@ -778,17 +778,27 @@
 
   // ---------- 設定画面 ----------
   async function renderSettings() {
+    showVersion();
     const last = await DB.getMeta('lastBackupAt');
     $('lastBackup').textContent = last ? dayLabel(ymd(new Date(last))) + ` ${new Date(last).getFullYear()}年` : 'まだしていません';
     renderCatEdit();
-    // 版番号: Service Worker のキャッシュ名(tanshin-v番号)から読む。版番号は sw.js の1か所だけで管理
+  }
+
+  // 版番号: Service Worker のキャッシュ名(tanshin-v番号)から読む。版番号は sw.js の1か所だけで管理。
+  // 読めないときも何かは出す(何も出ないと、更新できたか分からないため)
+  async function showVersion() {
+    const el = $('versionLabel');
+    if (!el.textContent) el.textContent = 'アプリの版：確認中…';
     let v = '';
     try {
-      const keys = await caches.keys();
-      const k = keys.find((x) => x.startsWith('tanshin-v'));
+      const keys = await Promise.race([
+        caches.keys(),
+        new Promise((resolve) => setTimeout(() => resolve([]), 3000)),
+      ]);
+      const k = keys.filter((x) => x.startsWith('tanshin-v')).sort().pop();
       if (k) v = k.replace('tanshin-v', '');
     } catch { /* caches が使えない環境 */ }
-    $('versionLabel').textContent = v ? `アプリの版：${v}` : 'アプリの版：（未保存）';
+    el.textContent = v ? `アプリの版：${v}` : 'アプリの版：（わかりませんでした）';
   }
 
   function renderCatEdit() {

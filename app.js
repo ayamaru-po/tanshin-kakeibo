@@ -810,16 +810,13 @@
     $('aiStatus').textContent = key ? 'AIで読む：オン（キー保存済み）' : 'AIで読む：オフ（まだ設定していません）';
     $('aiStatus').classList.toggle('on', !!key);
     $('aiKey').value = '';
-    $('aiKey').placeholder = key ? `保存済み（…${key.slice(-4)}）。変えるときだけ貼りつけ` : 'APIキーを貼りつけ（AIza…）';
+    $('aiKey').placeholder = key ? `保存済み（…${key.slice(-4)}）。変えるときだけ貼りつけ` : 'APIキーを貼りつけ';
     $('aiRemove').classList.toggle('hidden', !key);
   }
 
   $('aiSave').addEventListener('click', async () => {
     const key = $('aiKey').value.replace(/\s+/g, '');
     if (!key) { toast('APIキーを貼りつけてください'); return; }
-    if (!/^AIza[\w-]{20,}$/.test(key)) {
-      if (!confirm('APIキーは「AIza」で始まる長い文字のはずです。このまま試しますか？')) return;
-    }
     showBusy('キーを確かめています…', '');
     try {
       const models = await AiReceipt.check(key);

@@ -406,13 +406,19 @@
       let r = null;
       // AI のキーがあれば、まず AI で明細ごと読む
       if (aiKey && navigator.onLine !== false) {
-        showBusy('AIがレシートを読んでいます…', '10〜20秒ほどかかります');
+        const started = Date.now();
+        const tick = () => showBusy(`AIがレシートを読んでいます… ${Math.round((Date.now() - started) / 1000)}秒`,
+          '長いレシートは1分ほどかかることがあります。1分半たっても終わらなければ、スマホの中で読む方式に切り替えます');
+        tick();
+        const timer = setInterval(tick, 1000);
         try {
           r = await AiReceipt.read(file, aiKey, await DB.getMeta('geminiModels'), (list) => DB.setMeta('geminiModels', list));
         } catch (e) {
           console.warn(e);
           aiDiag = (e && e.diag) || '';
           aiNote = `${(e && e.message) || 'AIで読めませんでした。'}かわりにスマホの中で読みました（明細は不正確です）。`;
+        } finally {
+          clearInterval(timer);
         }
       } else if (aiKey) {
         aiNote = '電波が無いので、スマホの中で読みました（明細は不正確です）。';

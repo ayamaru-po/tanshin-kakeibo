@@ -66,15 +66,19 @@ const AiReceipt = (() => {
         const name = (m.name || '').replace(/^models\//, '');
         const methods = m.supportedGenerationMethods || [];
         if (!methods.includes('generateContent')) continue;
-        if (!/^gemini-[\d.]+-flash/.test(name)) continue;
-        if (/(image|tts|audio|live|thinking|exp|embedding|native)/.test(name)) continue;
+        if (!/^gemini-/.test(name)) continue;
+        if (/(image|tts|audio|live|embedding|native|robotics|computer|thinking|exp)/.test(name)) continue;
         out.push(name);
       }
       token = b.nextPageToken;
       if (!token) break;
     }
-    const ver = (n) => Number((n.match(/gemini-([\d.]+)/) || [])[1]) || 0;
-    const rank = (n) => ver(n) * 10 - (/lite/.test(n) ? 3 : 0) - (/preview/.test(n) ? 1 : 0) - (/-\d{3}$/.test(n) ? 0.5 : 0);
+    // 速くて無料枠の多い Flash を先に。新しい版ほど前、lite・preview・pro は後ろ
+    const ver = (n) => Number((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1]) || 0;
+    const rank = (n) => ver(n) * 10
+      + (/flash/.test(n) ? 100 : 0)
+      - (/lite/.test(n) ? 3 : 0) - (/preview/.test(n) ? 1 : 0) - (/-\d{3}$/.test(n) ? 0.5 : 0)
+      - (/pro|ultra/.test(n) ? 200 : 0);
     return [...new Set(out)].sort((a, b) => rank(b) - rank(a));
   }
 
@@ -106,7 +110,7 @@ const AiReceipt = (() => {
     if (!models || !models.length) onModels && onModels(list);
     if (!list.length) throw new Error('使えるAIのモデルが見つかりませんでした。');
     let lastErr = null;
-    for (const model of list.slice(0, 4)) {
+    for (const model of list.slice(0, 6)) {
       try {
         const b = await call(`models/${model}:generateContent`, key, {
           method: 'POST',

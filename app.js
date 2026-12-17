@@ -416,8 +416,8 @@
         const skip = () => ctl.abort();
         $('busySkip').classList.remove('hidden');
         $('busySkip').addEventListener('click', skip);
-        // 何があっても2分で切り上げる
-        const hard = setTimeout(() => ctl.abort(), 120000);
+        // 何があっても2分半で切り上げる
+        const hard = setTimeout(() => ctl.abort(), 150000);
         try {
           r = await Promise.race([
             AiReceipt.read(file, aiKey, await DB.getMeta('geminiModels'), (list) => DB.setMeta('geminiModels', list), (s2) => { step = s2; tick(); }, ctl.signal),

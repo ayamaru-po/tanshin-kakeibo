@@ -135,13 +135,25 @@ const AiReceipt = (() => {
       const t0 = Date.now();
       try {
         onStep && onStep('AIに送って返事を待っています');
-        const b = await call(`models/${model}:generateContent`, key, {
+        // 考えすぎて遅くならないよう「軽く考える」を頼む。対応していないモデルなら付けずにやり直す
+        const send = (thinking) => call(`models/${model}:generateContent`, key, {
           method: 'POST',
           body: JSON.stringify({
             contents: [{ role: 'user', parts: [{ text: PROMPT }, { inline_data: { mime_type: 'image/jpeg', data } }] }],
-            generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, temperature: 0 },
+            generationConfig: {
+              responseMimeType: 'application/json', responseSchema: SCHEMA, temperature: 0,
+              ...(thinking ? { thinkingConfig: { thinkingLevel: 'low' } } : {}),
+            },
           }),
-        }, 90000, signal);
+        }, 110000, signal);
+        let b;
+        try {
+          b = await send(true);
+        } catch (e1) {
+          if (e1.status !== 400 || !/think/i.test(e1.detail || '')) throw e1;
+          diag.push(`モデル ${model}: 軽く考える指定は使えないので外します`);
+          b = await send(false);
+        }
         const text = (((b.candidates || [])[0] || {}).content || {}).parts?.map((p) => p.text || '').join('') || '';
         const r = clean(JSON.parse(text));
         diag.push(`モデル ${model} ${Math.round((Date.now() - t0) / 1000)}秒 品目${r.items.length} 合計${r.total}`);

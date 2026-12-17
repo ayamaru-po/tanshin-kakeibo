@@ -40,9 +40,14 @@ const AiReceipt = (() => {
     return `AIの読み取りに失敗しました(${status})。`;
   }
 
-  async function call(path, key, init, timeoutMs = 30000) {
+  async function call(path, key, init, timeoutMs = 30000, outer) {
     const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
+    let stopped = false;
+    if (outer && ctl) {
+      if (outer.aborted) { stopped = true; ctl.abort(); }
+      else outer.addEventListener('abort', () => { stopped = true; ctl.abort(); });
+    }
     let res;
     try {
       res = await fetch(`${API}/${path}`, {
@@ -51,7 +56,7 @@ const AiReceipt = (() => {
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key, ...(init && init.headers) },
       });
     } catch (e) {
-      const err = new Error(e && e.name === 'AbortError'
+      const err = new Error(stopped ? 'AIを途中でやめました。' : e && e.name === 'AbortError'
         ? `AIの返事が${Math.round(timeoutMs / 1000)}秒たっても来ませんでした。`
         : 'AIにつながりませんでした（電波を確かめてください）。');
       err.status = e && e.name === 'AbortError' ? 'timeout' : 'network';
@@ -116,26 +121,27 @@ const AiReceipt = (() => {
   }
 
   // 写真 → { amount, date, items, store, model, diag }。models: 保存済みの候補(無ければ探す)
-  async function read(file, key, models, onModels, onStep) {
+  async function read(file, key, models, onModels, onStep, signal) {
     const diag = [];
+    onStep && onStep('写真を準備中');
     const { blob, info } = await Receipt.cropForAI(file);
     diag.push(`AI用の画像 ${info} ${Math.round(blob.size / 1024)}KB`);
     const data = await toBase64(blob);
-    let list = models && models.length ? models : await chooseModels(key);
+    let list = models && models.length ? models : (onStep && onStep('AIを選んでいます'), await chooseModels(key));
     if (!models || !models.length) onModels && onModels(list);
     if (!list.length) throw new Error('使えるAIのモデルが見つかりませんでした。');
     let lastErr = null;
     for (const model of list.slice(0, 6)) {
       const t0 = Date.now();
       try {
-        onStep && onStep(model);
+        onStep && onStep('AIに送って返事を待っています');
         const b = await call(`models/${model}:generateContent`, key, {
           method: 'POST',
           body: JSON.stringify({
             contents: [{ role: 'user', parts: [{ text: PROMPT }, { inline_data: { mime_type: 'image/jpeg', data } }] }],
             generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, temperature: 0 },
           }),
-        }, 90000);
+        }, 90000, signal);
         const text = (((b.candidates || [])[0] || {}).content || {}).parts?.map((p) => p.text || '').join('') || '';
         const r = clean(JSON.parse(text));
         diag.push(`モデル ${model} ${Math.round((Date.now() - t0) / 1000)}秒 品目${r.items.length} 合計${r.total}`);
@@ -147,7 +153,7 @@ const AiReceipt = (() => {
         diag.push(`モデル ${model} ${Math.round((Date.now() - t0) / 1000)}秒 失敗: ${e.status || ''} ${e.detail || e.message}`);
         // キーの問題ならほかのモデルでも同じなのでやめる
         if (e.status === 400 && /API key/i.test(e.detail || '')) break;
-        if (e.status === 403 || e.status === 'timeout' || e.status === 'network') break;
+        if (e.status === 403 || e.status === 'timeout' || e.status === 'network' || (signal && signal.aborted)) break;
         if (e.status && e.status !== 404 && e.status !== 429 && e.status !== 500 && e.status !== 503) break;
       }
     }

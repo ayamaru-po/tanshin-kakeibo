@@ -407,18 +407,32 @@
       // AI のキーがあれば、まず AI で明細ごと読む
       if (aiKey && navigator.onLine !== false) {
         const started = Date.now();
+        let step = '写真を準備中';
         const tick = () => showBusy(`AIがレシートを読んでいます… ${Math.round((Date.now() - started) / 1000)}秒`,
-          '長いレシートは1分ほどかかることがあります。1分半たっても終わらなければ、スマホの中で読む方式に切り替えます');
+          `（${step}）長いレシートは1分ほどかかることがあります。`);
         tick();
         const timer = setInterval(tick, 1000);
+        const ctl = new AbortController();
+        const skip = () => ctl.abort();
+        $('busySkip').classList.remove('hidden');
+        $('busySkip').addEventListener('click', skip);
+        // 何があっても2分で切り上げる
+        const hard = setTimeout(() => ctl.abort(), 120000);
         try {
-          r = await AiReceipt.read(file, aiKey, await DB.getMeta('geminiModels'), (list) => DB.setMeta('geminiModels', list));
+          r = await Promise.race([
+            AiReceipt.read(file, aiKey, await DB.getMeta('geminiModels'), (list) => DB.setMeta('geminiModels', list), (s2) => { step = s2; tick(); }, ctl.signal),
+            new Promise((_, reject) => ctl.signal.addEventListener('abort', () => reject(new Error('AIを途中でやめました。')))),
+          ]);
         } catch (e) {
           console.warn(e);
           aiDiag = (e && e.diag) || '';
           aiNote = `${(e && e.message) || 'AIで読めませんでした。'}かわりにスマホの中で読みました（明細は不正確です）。`;
         } finally {
           clearInterval(timer);
+          clearTimeout(hard);
+          $('busySkip').classList.add('hidden');
+          $('busySkip').removeEventListener('click', skip);
+          if (!aiDiag && !r) aiDiag = `AI: ${step}の途中で止めました（${Math.round((Date.now() - started) / 1000)}秒）`;
         }
       } else if (aiKey) {
         aiNote = '電波が無いので、スマホの中で読みました（明細は不正確です）。';

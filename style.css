@@ -418,3 +418,5 @@ a.big-btn { color: var(--main-dark); text-decoration: none; }
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   background: var(--main-dark, #1f6f63); color: #fff; border-radius: 16px; padding: 10px 12px 10px 16px; box-shadow: var(--shadow); font-weight: 700; }
 .update-bar button { border: none; background: #fff; color: var(--main-dark, #1f6f63); font-weight: 800; font-size: 16px; border-radius: 12px; padding: 10px 14px; }
+
+#busySkip { margin-top: 14px; font-size: 16px; }
